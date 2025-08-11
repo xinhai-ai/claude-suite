@@ -15,6 +15,8 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+
+
 [dependencies]
 tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png", "devtools"] }
 tauri-plugin-shell = "2"
@@ -50,6 +52,17 @@ walkdir = "2"
 serde_yaml = "0.9"
 once_cell = "1.19"
 urlencoding = "2.1"
+thiserror = "1.0"  # 新增：错误处理
+axum = "0.7"       # 新增：HTTP服务器框架
+tower = "0.4"      # 新增：中间件支持
+tower-http = { version = "0.5", features = ["cors", "trace"] }  # 新增：HTTP中间件
+hyper = { version = "1.0", features = ["full"] }  # 新增：HTTP客户端
+bytes = "1.5"      # 新增：字节处理
+notify = "6.1"     # 新增：文件监控
+url = "2.5"        # 新增：URL解析
+hex = "0.4"        # 新增：二进制数据十六进制显示
+tokio-stream = "0.1"  # 新增：流式处理支持
+futures-util = "0.3"  # 新增：流工具函数
 
 
 [profile.release]
@@ -70,3 +83,6 @@ opt-level = "z"     # Optimize all dependencies for size
 [features]
 # This feature is used for production builds or when a dev server is not specified, DO NOT REMOVE!!
 custom-protocol = ["tauri/custom-protocol"]
+
+[lints.rust]
+dead_code = "allow"

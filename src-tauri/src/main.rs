@@ -10,6 +10,9 @@ mod claude_binary_common;
 mod commands;
 mod process;
 mod i18n;
+mod proxy; // 新增：注册代理模块
+
+use crate::proxy::constants::DATABASE_NAME; 
 
 use checkpoint::state::CheckpointState;
 use commands::agents::{
@@ -70,6 +73,8 @@ use commands::relay_stations::{
     load_station_api_endpoints, save_station_config, get_station_config,
     get_config_usage_status, record_config_usage, export_relay_stations, import_relay_stations,
 };
+use commands::proxy as proxy_commands; // 新增：导入代理命令
+use crate::proxy::ProxyManager; // 新增：直接导入ProxyManager
 use process::ProcessRegistryState;
 use std::sync::Mutex;
 use tauri::Manager;
@@ -77,6 +82,22 @@ use tauri::Manager;
 fn main() {
     // Initialize logger
     env_logger::init();
+
+    // Set up a panic hook to log panics instead of crashing
+    std::panic::set_hook(Box::new(|panic_info| {
+        eprintln!("💥 PANIC OCCURRED: {:?}", panic_info);
+        
+        // Also write to a panic log file
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("panic.log") 
+        {
+            use std::io::Write;
+            let _ = writeln!(file, "[{}] PANIC: {:?}", 
+                chrono::Utc::now().to_rfc3339(), panic_info);
+        }
+    }));
 
 
     tauri::Builder::default()
@@ -126,6 +147,24 @@ fn main() {
 
             // Initialize Claude process state
             app.manage(ClaudeProcessState::default());
+            
+            // Initialize proxy state with correct database path
+            let app_data_dir = app
+                .path()
+                .app_data_dir()
+                .expect("Failed to get app data dir");
+            let proxy_db_path = app_data_dir.join(DATABASE_NAME);
+
+            println!("Initializing proxy with database at: {:?}", proxy_db_path);
+            
+            // 创建带数据库路径和应用数据目录的ProxyManager
+            let proxy_manager = ProxyManager::new_with_db_path_and_app_dir(
+                proxy_db_path.to_string_lossy().to_string(),
+                app_data_dir
+            );
+            
+            app.manage(std::sync::Arc::new(tokio::sync::Mutex::new(Option::<ProxyManager>::Some(proxy_manager))));
+            app.manage(proxy_commands::init_claude_settings_backup_state());
 
             Ok(())
         })
@@ -287,6 +326,30 @@ fn main() {
             record_config_usage,
             export_relay_stations,
             import_relay_stations,
+            
+            // Proxy Service Management
+            proxy_commands::proxy_start,
+            proxy_commands::proxy_stop,
+            proxy_commands::proxy_get_status,
+            proxy_commands::proxy_get_claude_settings_status,
+            proxy_commands::proxy_test_claude_settings,
+            proxy_commands::proxy_reload_config,
+            proxy_commands::proxy_get_config,
+            proxy_commands::proxy_save_config,
+            proxy_commands::proxy_add_endpoint,
+            proxy_commands::proxy_remove_endpoint,
+            proxy_commands::proxy_update_endpoint,
+            proxy_commands::proxy_test_endpoint,
+            proxy_commands::proxy_import_relay_station,
+            proxy_commands::proxy_get_usage_stats,
+            proxy_commands::proxy_get_logs,
+            proxy_commands::proxy_get_logs_count,
+            proxy_commands::proxy_get_realtime_stats,
+            proxy_commands::proxy_export_logs,
+            proxy_commands::proxy_get_available_models,
+            proxy_commands::proxy_get_pre_logs,
+            proxy_commands::proxy_get_pre_log_by_id,
+            proxy_commands::proxy_cleanup_old_pre_logs,
             
             // About / App Information
             get_app_version,

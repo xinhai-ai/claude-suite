@@ -193,6 +193,7 @@ export const SessionList: React.FC<SessionListProps> = ({
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={setCurrentPage}
+        showSizeChanger={false}
       />
     </div>
   );

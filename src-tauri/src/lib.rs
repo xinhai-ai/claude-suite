@@ -10,6 +10,7 @@ pub mod claude_binary_common;
 pub mod commands;
 pub mod process;
 pub mod i18n;
+pub mod proxy; // 新增：代理模块
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

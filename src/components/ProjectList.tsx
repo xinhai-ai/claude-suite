@@ -228,6 +228,7 @@ export const ProjectList: React.FC<ProjectListProps> = ({
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={setCurrentPage}
+        showSizeChanger={false}
       />
 
       {/* Delete Confirmation Dialog */}

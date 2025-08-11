@@ -191,6 +191,7 @@ export const AgentRunsList: React.FC<AgentRunsListProps> = ({
               currentPage={currentPage}
               totalPages={totalPages}
               onPageChange={setCurrentPage}
+              showSizeChanger={false}
             />
           </div>
         )}

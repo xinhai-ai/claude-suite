@@ -9,3 +9,4 @@ pub mod clipboard;
 pub mod provider;
 pub mod relay_stations;
 pub mod relay_adapters;
+pub mod proxy; // 新增：代理模块

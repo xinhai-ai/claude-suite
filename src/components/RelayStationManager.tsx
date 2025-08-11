@@ -30,7 +30,13 @@ import {
   Shield,
   Download,
   Upload,
-  FileText
+  FileText,
+  Zap,
+  Globe,
+  Clock,
+  Info,
+  Settings,
+  Sliders
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -52,12 +58,17 @@ import { Switch } from '@/components/ui/switch';
 import { api, type RelayStation, type RelayStationAdapter, type CreateRelayStationRequest, type RelayStationToken, type StationInfo, type UserInfo, type StationLogEntry, type LogPaginationResponse, type ConnectionTestResult, type CreateTokenRequest, type UpdateTokenRequest, type TokenGroup, type ConfigUsageStatus, type RelayStationExport } from '@/lib/api';
 import { Toast } from '@/components/ui/toast';
 import RelayStationConfigDialog from './RelayStationConfigDialog';
+import ProxyDetails from './ProxyDetails';
+import ProxySettingsDialog from './ProxySettingsDialog';
+import { useProxyStatus, useProxyStats } from '@/hooks/useProxy';
+import { proxyUtils } from '@/lib/proxyApi';
+import { cn } from '@/lib/utils';
 
 interface RelayStationManagerProps {
   onBack: () => void;
 }
 
-type ViewState = 'list' | 'details';
+type ViewState = 'list' | 'details' | 'proxy-details';
 
 interface TokenDetailViewProps {
   token: RelayStationToken;
@@ -2599,6 +2610,51 @@ const RelayStationManager: React.FC<RelayStationManagerProps> = ({ onBack }) => 
   const [overwriteExisting, setOverwriteExisting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  
+  // 添加代理服务相关状态
+  const [showProxySettings, setShowProxySettings] = useState(false);
+  const { status: proxyStatus, isLoading: proxyLoading, startProxy, stopProxy } = useProxyStatus();
+  const { realtimeStats } = useProxyStats();
+
+  // 代理服务处理函数
+  const handleProxyToggle = async () => {
+    try {
+      if (proxyUtils.isProxyRunning(proxyStatus)) {
+        await stopProxy();
+        setToastMessage({
+          message: '代理服务已停止',
+          type: 'success'
+        });
+      } else {
+        await startProxy();
+        setToastMessage({
+          message: '代理服务已启动',
+          type: 'success'
+        });
+      }
+    } catch (error) {
+      setToastMessage({
+        message: `操作失败: ${error}`,
+        type: 'error'
+      });
+    }
+  };
+
+  const handleProxyDetails = () => {
+    setViewState('proxy-details');
+  };
+
+  const copyToClipboard = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setToastMessage({
+        message: '已复制到剪贴板',
+        type: 'success'
+      });
+    } catch (error) {
+      console.error('Failed to copy:', error);
+    }
+  };
 
   const handleExportStations = async (selectedStationIds?: string[]) => {
     setIsExporting(true);
@@ -2931,6 +2987,14 @@ const RelayStationManager: React.FC<RelayStationManagerProps> = ({ onBack }) => 
     );
   }
 
+  if (viewState === 'proxy-details') {
+    return (
+      <ProxyDetails
+        onBack={handleBackToList}
+      />
+    );
+  }
+
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
@@ -3006,6 +3070,103 @@ const RelayStationManager: React.FC<RelayStationManagerProps> = ({ onBack }) => 
           </Card>
         );
       })()}
+
+      {/* Local Proxy Service Status Card */}
+      <Card className="mb-6 bg-gradient-to-r from-blue-50 to-cyan-50 dark:from-blue-950/30 dark:to-cyan-950/30 border-blue-200 dark:border-blue-800">
+        <CardContent className="p-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <div className={cn(
+                  "w-3 h-3 rounded-full",
+                  proxyUtils.isProxyRunning(proxyStatus) ? "bg-green-500 animate-pulse" : "bg-gray-400"
+                )} />
+                <h3 className="text-lg font-semibold">本地代理服务</h3>
+                <Badge variant="outline" className="bg-blue-100 text-blue-700 border-blue-300">
+                  <Zap className="w-3 h-3 mr-1" />
+                  本地
+                </Badge>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <Button 
+                variant={proxyUtils.isProxyRunning(proxyStatus) ? "secondary" : "default"}
+                size="sm"
+                onClick={handleProxyToggle}
+                disabled={proxyLoading}
+                className={proxyUtils.isProxyRunning(proxyStatus) ? "" : "bg-green-600 hover:bg-green-700 text-white"}
+              >
+                {proxyLoading ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : proxyUtils.isProxyRunning(proxyStatus) ? (
+                  <Power className="w-4 h-4 mr-2" />
+                ) : (
+                  <PlayCircle className="w-4 h-4 mr-2" />
+                )}
+                {proxyLoading ? '处理中...' : proxyUtils.isProxyRunning(proxyStatus) ? '停止服务' : '启动服务'}
+              </Button>
+              
+              <Button variant="outline" size="sm" onClick={handleProxyDetails}>
+                <Settings className="w-4 h-4 mr-2" />
+                管理
+              </Button>
+              
+              <Button variant="outline" size="sm" onClick={() => setShowProxySettings(true)}>
+                <Sliders className="w-4 h-4 mr-2" />
+                设置
+              </Button>
+            </div>
+          </div>
+          
+          {/* 状态信息行 */}
+          <div className="mt-4 flex items-center gap-6 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4" />
+              <span className="font-mono">
+                {proxyStatus ? `${proxyStatus.host}:${proxyStatus.port}` : '127.0.0.1:3128'}
+              </span>
+            </div>
+            
+            {proxyUtils.isProxyRunning(proxyStatus) && realtimeStats && (
+              <>
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4" />
+                  <span>已处理 {realtimeStats.total_requests.toLocaleString()} 请求</span>
+                </div>
+                
+                <div className="flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-green-500" />
+                  <span>成功率 {realtimeStats.success_rate_last_hour.toFixed(1)}%</span>
+                </div>
+                
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4" />
+                  <span>平均 {realtimeStats.average_response_time_last_hour.toFixed(0)}ms</span>
+                </div>
+              </>
+            )}
+          </div>
+          
+          {/* 快速操作区域 */}
+          {proxyUtils.isProxyRunning(proxyStatus) && (
+            <div className="mt-4 pt-4 border-t border-blue-200 dark:border-blue-800">
+              <div className="flex items-center gap-2 text-xs text-blue-700 dark:text-blue-300">
+                <Info className="w-3 h-3" />
+                <span>设置环境变量 ANTHROPIC_BASE_URL=http://{proxyStatus?.host || '127.0.0.1'}:{proxyStatus?.port || 3128} 即可使用本地代理</span>
+                <Button 
+                  variant="ghost" 
+                  size="sm" 
+                  className="h-5 px-2 text-xs"
+                  onClick={() => copyToClipboard(`ANTHROPIC_BASE_URL=http://${proxyStatus?.host || '127.0.0.1'}:${proxyStatus?.port || 3128}`)}
+                >
+                  复制
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Station List */}
       {loading ? (
@@ -3283,6 +3444,18 @@ const RelayStationManager: React.FC<RelayStationManagerProps> = ({ onBack }) => 
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      
+      {/* Proxy Settings Dialog */}
+      <ProxySettingsDialog
+        open={showProxySettings}
+        onOpenChange={setShowProxySettings}
+        onSettingsSaved={() => {
+          setToastMessage({
+            message: '代理设置已保存',
+            type: 'success'
+          });
+        }}
+      />
       
       {/* Toast */}
       {toastMessage && (
