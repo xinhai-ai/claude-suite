@@ -50,8 +50,8 @@ interface PaginationProps {
  * <Pagination
  *   currentPage={1}
  *   totalPages={5}
- *   pageSize={30}
- *   totalCount={150}
+ *   pageSize={10}
+ *   totalCount={50}
  *   onPageChange={(page) => setCurrentPage(page)}
  *   onPageSizeChange={(size) => setPageSize(size)}
  * />
@@ -59,7 +59,7 @@ interface PaginationProps {
 export const Pagination: React.FC<PaginationProps> = ({
   currentPage,
   totalPages,
-  pageSize = 30,
+  pageSize = 10,
   totalCount = 0,
   onPageChange,
   onPageSizeChange,
@@ -158,7 +158,11 @@ export const Pagination: React.FC<PaginationProps> = ({
                   key={page}
                   variant={currentPage === page ? "default" : "outline"}
                   size="sm"
-                  onClick={() => onPageChange(page)}
+                  onClick={() => {
+                    onPageChange(page);
+                    // 滚动到顶部
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                   className="h-8 w-8 p-0"
                 >
                   {page}

@@ -85,7 +85,7 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
     totalPages,
     goToPage,
     changePageSize
-  } = useProxyLogs();
+  } = useProxyLogs(proxyUtils.isProxyRunning(status));
 
   // 加载 Claude settings 状态
   const loadClaudeSettingsStatus = async () => {
@@ -616,8 +616,16 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
                     <Switch
                       checked={autoRefresh}
                       onCheckedChange={setAutoRefresh}
+                      disabled={!proxyUtils.isProxyRunning(status)}
                     />
-                    <span className="text-sm whitespace-nowrap">自动刷新</span>
+                    <span className="text-sm whitespace-nowrap">
+                      自动刷新
+                      {!proxyUtils.isProxyRunning(status) && (
+                        <span className="text-xs text-muted-foreground ml-1">
+                          (代理未运行)
+                        </span>
+                      )}
+                    </span>
                   </div>
 
                   {/* 手动刷新按钮 */}

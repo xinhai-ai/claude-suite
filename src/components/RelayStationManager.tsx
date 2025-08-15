@@ -1218,6 +1218,11 @@ const StationDetailView: React.FC<DetailViewProps> = ({ station, onBack, onStati
       const logsData = await api.getStationLogs(station.id, page, pageSize, filtersToUse);
       setLogsPagination(logsData);
       
+      // Scroll to top when page changes
+      if (logsPagination && page !== logsPagination.page) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      
       // Update cache
       setApiCache(prev => ({
         ...prev,
@@ -1264,6 +1269,11 @@ const StationDetailView: React.FC<DetailViewProps> = ({ station, onBack, onStati
     try {
       const tokenResponse = await api.listStationTokens(station.id, page, pageSize);
       setTokens(tokenResponse.items);
+      
+      // Scroll to top when page changes
+      if (tokenPagination && page !== tokenPagination.page) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       setTokenPagination({
         page: tokenResponse.page,
         pageSize: tokenResponse.page_size,

@@ -172,14 +172,14 @@ export function useProxyStats(timeRange = '24h') {
 }
 
 // 代理日志管理
-export function useProxyLogs() {
+export function useProxyLogs(proxyRunning: boolean = false) {
   const [logs, setLogs] = useState<ProxyLogEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<ProxyLogFilter>({});
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(30);
+  const [pageSize, setPageSize] = useState(10);
   const [totalCount, setTotalCount] = useState(0);
 
   const loadLogs = useCallback(async (
@@ -246,6 +246,8 @@ export function useProxyLogs() {
   const goToPage = (page: number) => {
     setLogs([]); // 清空现有日志
     setCurrentPage(page);
+    // 滚动到顶部
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const changePageSize = (newPageSize: number) => {
@@ -264,16 +266,16 @@ export function useProxyLogs() {
     loadLogs(); // 分页变化时加载数据
   }, [currentPage, pageSize, loadLogs]);
 
-  // 自动刷新逻辑
+  // 自动刷新逻辑 - 只有在代理运行时才自动刷新
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || !proxyRunning) return;
     
     const interval = setInterval(() => {
       loadLogs();
     }, 5000); // 每5秒刷新一次
     
     return () => clearInterval(interval);
-  }, [autoRefresh, loadLogs]);
+  }, [autoRefresh, proxyRunning, loadLogs]);
 
   return { 
     logs, 

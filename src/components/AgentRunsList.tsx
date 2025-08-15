@@ -25,7 +25,7 @@ interface AgentRunsListProps {
   className?: string;
 }
 
-const ITEMS_PER_PAGE = 5;
+const ITEMS_PER_PAGE = 10;
 
 /**
  * AgentRunsList component - Displays a paginated list of agent execution runs
@@ -54,6 +54,11 @@ export const AgentRunsList: React.FC<AgentRunsListProps> = ({
   React.useEffect(() => {
     setCurrentPage(1);
   }, [runs.length]);
+  
+  // Scroll to top when page changes
+  React.useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentPage]);
   
   const renderIcon = (iconName: string) => {
     const Icon = AGENT_ICONS[iconName as keyof typeof AGENT_ICONS] || Bot;

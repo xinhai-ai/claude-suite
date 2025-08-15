@@ -87,7 +87,7 @@ export const StorageTab: React.FC = () => {
   const [selectedTable, setSelectedTable] = useState<string>("");
   const [tableData, setTableData] = useState<TableData | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize] = useState(25);
+  const [pageSize] = useState(10);
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +156,11 @@ export const StorageTab: React.FC = () => {
       );
       setTableData(result);
       setCurrentPage(page);
+      
+      // Scroll to top when page changes
+      if (page !== currentPage) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err) {
       console.error("Failed to load table data:", err);
       setError(t('common.failedToLoadTableData'));

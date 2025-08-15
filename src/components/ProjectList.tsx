@@ -59,7 +59,7 @@ interface ProjectListProps {
   className?: string;
 }
 
-const ITEMS_PER_PAGE = 12;
+const ITEMS_PER_PAGE = 10;
 
 /**
  * Extracts the project name from the full path
@@ -100,6 +100,11 @@ export const ProjectList: React.FC<ProjectListProps> = ({
   React.useEffect(() => {
     setCurrentPage(1);
   }, [projects.length]);
+  
+  // Scroll to top when page changes
+  React.useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentPage]);
 
   const handleDeleteProject = (project: Project) => {
     setProjectToDelete(project);

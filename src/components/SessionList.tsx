@@ -36,7 +36,7 @@ interface SessionListProps {
   className?: string;
 }
 
-const ITEMS_PER_PAGE = 5;
+const ITEMS_PER_PAGE = 10;
 
 /**
  * SessionList component - Displays paginated sessions for a specific project
@@ -69,6 +69,11 @@ export const SessionList: React.FC<SessionListProps> = ({
   React.useEffect(() => {
     setCurrentPage(1);
   }, [sessions.length]);
+  
+  // Scroll to top when page changes
+  React.useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentPage]);
   
   return (
     <div className={cn("space-y-4", className)}>
