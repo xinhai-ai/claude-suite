@@ -620,11 +620,6 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
                     />
                     <span className="text-sm whitespace-nowrap">
                       自动刷新
-                      {!proxyUtils.isProxyRunning(status) && (
-                        <span className="text-xs text-muted-foreground ml-1">
-                          (代理未运行)
-                        </span>
-                      )}
                     </span>
                   </div>
 

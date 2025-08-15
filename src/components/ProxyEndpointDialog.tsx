@@ -29,6 +29,7 @@ interface RelayStation {
   api_url: string;
   adapter: 'newapi' | 'oneapi' | 'yourapi' | 'custom';
   enabled: boolean;
+  system_token: string;
 }
 
 interface RelayStationToken {
@@ -217,15 +218,29 @@ const ProxyEndpointDialog: React.FC<ProxyEndpointDialogProps> = ({
     const pathToUse = formData.path.trim(); // 使用当前表单中的path
     const fullUrl = pathToUse ? `${baseUrl}${pathToUse}` : baseUrl;
 
+    // 确定要使用的token
+    let tokenToUse = '';
+    if (selectedStationInfo.adapter === 'custom') {
+      // 自定义中转站使用system_token
+      tokenToUse = selectedStationInfo.system_token || '';
+    } else {
+      // 其他类型的中转站使用选中的token
+      tokenToUse = selectedTokenInfo?.token || '';
+    }
+
     setFormData(prev => {
       const updates: any = {
         url: fullUrl,
-        token: selectedTokenInfo?.token || ''
+        token: tokenToUse
       };
       
       // 只有在name为空时才设置默认名称
       if (!prev.name.trim()) {
-        updates.name = `${selectedStationInfo.name}-${selectedTokenInfo?.name || '系统Token'}`;
+        if (selectedStationInfo.adapter === 'custom') {
+          updates.name = `${selectedStationInfo.name}-系统配置`;
+        } else {
+          updates.name = `${selectedStationInfo.name}-${selectedTokenInfo?.name || '系统Token'}`;
+        }
       }
       
       return {
