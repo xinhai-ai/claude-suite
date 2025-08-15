@@ -1,6 +1,6 @@
 // src/hooks/useProxy.ts - 代理服务相关的React hooks
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { proxyApi } from '@/lib/proxyApi';
 import type { 
   ProxyStatus, 
@@ -182,13 +182,16 @@ export function useProxyLogs() {
   const [pageSize, setPageSize] = useState(30);
   const [totalCount, setTotalCount] = useState(0);
 
-  const loadLogs = async (
+  const loadLogs = useCallback(async (
     limit?: number, 
     offset?: number, 
     logFilter?: ProxyLogFilter
   ) => {
     try {
       setIsLoading(true);
+      // 清空现有日志，确保加载新数据时不会累积
+      setLogs([]);
+      
       // 使用当前分页参数或传入参数
       const actualLimit = limit ?? pageSize;
       const actualOffset = offset ?? (currentPage - 1) * pageSize;
@@ -213,7 +216,7 @@ export function useProxyLogs() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [filter, searchQuery, currentPage, pageSize]);
 
   const exportLogs = async (format: 'json' | 'csv', timeRange: string, filePath: string) => {
     try {
@@ -230,6 +233,7 @@ export function useProxyLogs() {
   };
 
   const clearFilter = () => {
+    setLogs([]); // 清空现有日志
     setFilter({});
     setSearchQuery('');
     setCurrentPage(1); // 重置到第一页
@@ -240,22 +244,25 @@ export function useProxyLogs() {
   };
 
   const goToPage = (page: number) => {
+    setLogs([]); // 清空现有日志
     setCurrentPage(page);
   };
 
   const changePageSize = (newPageSize: number) => {
+    setLogs([]); // 清空现有日志
     setPageSize(newPageSize);
     setCurrentPage(1); // 重置到第一页
   };
 
   useEffect(() => {
+    setLogs([]); // 清空现有日志
     setCurrentPage(1); // 搜索或过滤时重置到第一页
-    loadLogs();
+    // 注意：这里不调用 loadLogs，因为 setCurrentPage 会触发另一个 useEffect
   }, [searchQuery, filter]);
 
   useEffect(() => {
     loadLogs(); // 分页变化时加载数据
-  }, [currentPage, pageSize]);
+  }, [currentPage, pageSize, loadLogs]);
 
   // 自动刷新逻辑
   useEffect(() => {
@@ -266,7 +273,7 @@ export function useProxyLogs() {
     }, 5000); // 每5秒刷新一次
     
     return () => clearInterval(interval);
-  }, [autoRefresh, searchQuery, filter, currentPage, pageSize]);
+  }, [autoRefresh, loadLogs]);
 
   return { 
     logs, 

@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Claude Suite is a comprehensive desktop GUI application for Claude CLI, built specifically for Windows with Tauri (Rust backend) and React TypeScript frontend. It provides an intuitive interface for AI-powered development workflows, project management, session handling, and MCP (Model Context Protocol) server management.
+Claude Suite is a comprehensive desktop GUI application for Claude CLI, built with Tauri (Rust backend) and React TypeScript frontend. It provides an intuitive interface for AI-powered development workflows, project management, session handling, and MCP (Model Context Protocol) server management.
 
-The application focuses on core Claude CLI integration optimized for Windows users, providing a streamlined experience for developers working with AI assistance on Windows platforms.
+The application features a powerful proxy system for API management, comprehensive agent support, and extensive internationalization with Chinese-first localization.
 
 ## Core Architecture
 
@@ -17,6 +17,7 @@ The application focuses on core Claude CLI integration optimized for Windows use
   - `ClaudeCodeSession`: Real-time Claude interaction interface with session resumption and checkpoint management
   - `CCAgents`: Agent creation and management system with GitHub integration
   - `MCPManager`: MCP server configuration, testing, and project-specific management
+  - `RelayStationManager`: Complete proxy/relay station management system with local proxy service
   - `Settings`: Multi-tab configuration UI with theme switching, hooks, storage, and advanced settings
   - `HooksEditor`: Advanced shell command hooks for tool events with regex matching and templates
   - `StorageTab`: SQLite database viewer/editor for agent data and session history
@@ -31,6 +32,7 @@ The application focuses on core Claude CLI integration optimized for Windows use
   - `ThemeContext`: OKLCH color space-based theme system with localStorage persistence
 - **Custom Hooks**: 
   - `useTranslation`: Chinese-first internationalization with fallback support
+  - `useProxy`: Proxy service management and monitoring
 - **State Management**: React Context providers for theme, output caching, and i18n
 - **API Layer**: Type-safe Tauri invoke-based communication (`src/lib/api.ts`) with comprehensive error handling
 
@@ -44,46 +46,60 @@ The application focuses on core Claude CLI integration optimized for Windows use
   - `slash_commands.rs`: Custom slash command system with autocomplete
   - `usage.rs`: Usage statistics and metrics tracking
   - `provider.rs`: Provider configuration management for API switching
+  - `proxy.rs`: Complete proxy service management with local proxy server
 - **Additional Modules**:
   - `checkpoint/`: Session checkpoint management system with state persistence
   - `process/`: Process registry and lifecycle management
   - `claude_binary.rs`: Claude CLI binary detection and management
+  - `proxy/`: Complete proxy service implementation with HTTP server, endpoint management, and statistics
+
+## Proxy System Architecture
+
+### Local Proxy Service
+- **HTTP Proxy Server**: Local proxy server (127.0.0.1:3128) for Claude API requests
+- **Network Proxy Support**: SOCKS5 and HTTP proxy support for request forwarding
+- **Endpoint Management**: Multiple API endpoints with failover and load balancing
+- **Request Logging**: Complete request/response logging with token usage tracking
+- **Real-time Statistics**: Live monitoring of proxy performance and usage metrics
+
+### Proxy Features
+- **Transparent Proxy**: 100% compatible with Claude API specification
+- **Failover Mechanism**: Automatic endpoint switching on failure
+- **Load Balancing**: Support for priority, round-robin, and weighted strategies
+- **Token Analytics**: Automatic token usage extraction and cost estimation
+- **Export Capabilities**: Log and statistics export in JSON/CSV formats
 
 ## Data Flow Architecture
 
 1. **Frontend → Backend**: Type-safe Tauri `invoke()` with comprehensive error handling
 2. **Backend → CLI**: Process spawning with streaming output capture and health monitoring
-3. **Database**: SQLite with automatic migrations and query optimization
-4. **File System**: Scoped access with security policies (`$HOME/**`, `$TEMP/**`, `$TMP/**`)
-5. **Image Pipeline**: Clipboard → Base64 → Temp files → Claude CLI paths with UNC path handling
-6. **Project Management**: Hidden projects list stored in `~/.claude/hidden_projects.json`
+3. **Proxy Service**: Local HTTP proxy for API request management and monitoring
+4. **Database**: SQLite with automatic migrations and query optimization
+5. **File System**: Scoped access with security policies (`$HOME/**`, `$TEMP/**`, `$TMP/**`)
+6. **Image Pipeline**: Clipboard → Base64 → Temp files → Claude CLI paths with UNC path handling
+7. **Project Management**: Hidden projects list stored in `~/.claude/hidden_projects.json`
 
 ## Development Commands
 
-### Frontend Development
+### Frontend Development (BUILD ONLY)
 ```bash
-# Start development server (Vite)
-bun run dev        # Preferred
-npm run dev        # Alternative
-
 # Build frontend only
-bun run build      # Preferred
-npm run build      # Alternative
+bun run build
+
+# Alternative build method
+npm run build
 
 # Type checking
-npx tsc --noEmit
+bunx tsc --noEmit
 
-# Preview built frontend
-npm run preview
+# Alternative type checking
+npx tsc --noEmit
 ```
 
-### Tauri Development
+### Tauri Development (BUILD ONLY)
 ```bash
-# Start Tauri development (includes frontend auto-rebuild)
-npm run tauri dev
-
 # Build complete release application (REQUIRED for cross-device compatibility)
-npm run tauri build
+bun run tauri build
 
 # Build Rust backend only (debug)
 cd src-tauri && cargo build
@@ -91,7 +107,10 @@ cd src-tauri && cargo build
 # Build Rust backend only (release with optimizations)
 cd src-tauri && cargo build --release --features custom-protocol
 
-# Run Rust tests
+# Verify compilation without building
+cd src-tauri && cargo check
+
+# Run Rust tests (compilation only)
 cd src-tauri && cargo test
 
 # Check Rust code formatting
@@ -102,8 +121,8 @@ cd src-tauri && cargo clippy
 ```
 
 ### Critical Build Requirements
-- **ALWAYS use `npm run tauri build` for production/testing** - ensures cross-device compatibility
-- **Bun is required for release builds** - npm builds may cause compatibility issues on other devices
+- **ALWAYS use `bun run tauri build` for production/testing** - ensures cross-device compatibility
+- **Bun is required for all builds** - npm builds may cause compatibility issues on other devices
 - **Release builds use aggressive optimizations** - opt-level="z", LTO, strip symbols
 
 ### Key Build Outputs
@@ -206,7 +225,8 @@ detection: {
 - **SQLite (Rusqlite 0.32)**: Embedded database with bundled support
 - **Tokio**: Async runtime for concurrent operations
 - **Serde**: JSON serialization/deserialization with derive macros
-- **Reqwest 0.12**: HTTP client for API communications
+- **Reqwest 0.12**: HTTP client for API communications and proxy support
+- **Axum 0.7**: HTTP server framework for local proxy service
 - **Chrono 0.4**: Date and time handling with serialization
 - **Regex**: Pattern matching for hooks and content processing
 - **Anyhow**: Error handling and context management
@@ -214,6 +234,8 @@ detection: {
 - **UUID 1.6**: Unique identifier generation with v4 and serde features
 - **Tempfile**: Temporary file management for clipboard images
 - **Zstd 0.13**: Compression for data storage optimization
+- **Dashmap 5.5**: Concurrent HashMap for proxy caching
+- **Tower 0.4**: Middleware framework for proxy service
 
 ### Build and Development
 - **Bun**: Primary package manager (REQUIRED for cross-device compatibility)
@@ -248,6 +270,7 @@ detection: {
 - **Backend Resource Cleanup**: Automatic cleanup of processes and temporary files
 - **Database Optimization**: Efficient queries with proper indexing
 - **Image Processing**: Optimized clipboard handling with temporary storage
+- **Proxy Service**: Efficient connection pooling and request routing
 
 ### Build Optimizations
 - **Code Splitting**: Manual chunks for vendor libraries and features (react-vendor, ui-vendor, editor-vendor, syntax-vendor, tauri, utils)
@@ -257,22 +280,69 @@ detection: {
 
 ## Testing Strategy
 
-### UI Testing Framework
-Comprehensive testing strategy documented in `TESTING_GUIDE.md`:
+### Development Testing Policy
+**IMPORTANT**: This project enforces a strict build-only testing policy. Running applications or previewing during development is strictly prohibited to maintain code quality and prevent potential issues.
 
-1. **Theme Testing**: Both light and dark themes across all components
-2. **Layout Testing**: Responsive design across desktop, tablet, and mobile
-3. **Interaction Testing**: All user interactions and edge cases
-4. **Performance Testing**: Memory usage, scrolling performance, and response times
-5. **Cross-browser Testing**: Chrome 88+, Firefox 113+, Safari 15.4+, Edge 88+
+### Allowed Testing Methods
+```bash
+# Frontend build testing (no preview)
+bun run build        # Build and verify frontend compilation
+bunx tsc --noEmit    # Type checking only
+npm run build        # Alternative build method
+npx tsc --noEmit     # Alternative type checking
+
+# Backend build testing (no execution)
+cd src-tauri && cargo build           # Debug build compilation
+cd src-tauri && cargo build --release # Release build compilation
+cd src-tauri && cargo check           # Verify compilation without building
+cd src-tauri && cargo test             # Unit tests only (no application execution)
+
+# Complete application build testing
+bun run tauri build    # Full release build (recommended for final verification)
+```
+
+### Prohibited Actions
+- ❌ **NO application running**: `bun run dev`, `npm run dev`, `bun run tauri dev`
+- ❌ **NO preview modes**: `bun run preview`, `npm run preview`
+- ❌ **NO direct execution**: `cargo run`, `node dist/index.js`
+- ❌ **NO browser launching**: Manual browser testing of built applications
+- ❌ **NO desktop application execution**: Running built `.exe` or installers
+
+### Build Verification Process
+1. **Frontend Verification**: Run `bun run build` and confirm successful compilation
+2. **Backend Verification**: Run `cd src-tauri && cargo build` and confirm successful compilation
+3. **Type Safety**: Run `bunx tsc --noEmit` and confirm no type errors
+4. **Final Integration**: Run `bun run tauri build` for complete build verification
+5. **Code Quality**: Run linters and formatters to maintain code standards
+
+### Code Quality Verification
+```bash
+# Frontend code quality
+bunx tsc --noEmit     # Type checking
+npm run lint          # If linting is configured
+
+# Backend code quality
+cd src-tauri && cargo fmt --check    # Formatting check
+cd src-tauri && cargo clippy          # Linting
+cd src-tauri && cargo test            # Unit tests
+```
+
+### Proxy System Testing
+- **Build Testing**: Verify proxy modules compile successfully with `cargo build`
+- **Type Safety**: Ensure all proxy types are correctly implemented
+- **Integration Testing**: Verify proxy integrates correctly with main application
+- **Configuration Testing**: Test proxy configuration parsing and validation through build
 
 ## Development Workflow
 
 ### Critical Development Practices
-1. **Always use `npm run tauri build` for testing** - Development mode can mask compatibility issues
-2. **Bun is required for release builds** - Ensures cross-device compatibility
-3. **Test in both themes** - Light and dark theme compatibility is essential
-4. **Memory leak prevention** - Monitor frontend memory usage during development
+1. **BUILD-ONLY TESTING**: All testing must be done through build commands only - NO running applications
+2. **Bun is required for all builds** - Ensures cross-device compatibility
+3. **Always use `bun run tauri build` for final verification** - Ensures complete build compatibility
+4. **Test compilation at each stage**: frontend → backend → integration → release
+5. **Memory leak prevention** - Monitor compilation output for warnings and errors
+6. **Proxy service testing** - Verify proxy modules compile successfully
+7. **Update directory-specific CLAUDE.md files** - When adding new content or functionality, proactively update the CLAUDE.md file in the corresponding directory to provide specific guidance for that module
 
 ### File Structure Patterns
 - **Commands**: Each feature has its own command module in `src-tauri/src/commands/`
@@ -280,10 +350,12 @@ Comprehensive testing strategy documented in `TESTING_GUIDE.md`:
 - **Contexts**: Global state management with React Context
 - **Hooks**: Custom hooks for complex state logic
 - **Types**: Comprehensive type definitions for all interfaces
+- **Proxy Module**: Complete proxy service implementation in `src-tauri/src/proxy/`
 
 ## Important Notes
 
 ### Recent Major Changes
+- **Proxy System Integration**: Complete proxy service implementation with local HTTP server
 - **Session Pool Removal**: All session pool functionality has been completely removed as it was deemed redundant
 - **WSL Support Removal**: WSL integration has been completely removed to simplify the codebase
 - **Project Management**: "Delete" project now means hiding from list while preserving all files
@@ -293,37 +365,44 @@ Comprehensive testing strategy documented in `TESTING_GUIDE.md`:
 - **Windows-specific optimizations**: Process handling and file path management
 - **Path Handling**: Proper handling of different OS path separators
 - **UNC Path Support**: Automatic stripping of Windows UNC prefixes
+- **Proxy Service**: Windows-optimized HTTP proxy server with SOCKS5 support
 
 ### Deployment Considerations
 - **Installer Generation**: Both MSI and NSIS installers are generated
 - **Security Scanning**: CSP policies and filesystem restrictions
 - **Version Management**: Automatic version handling in build process
+- **Proxy Service**: Automatic startup and integration with desktop application
 
 ### Known Limitations
 - **OKLCH Color Space**: Requires modern browser support (Chrome 88+, Firefox 113+)
 - **Backdrop Filter**: Browser support required for advanced transparency effects
+- **Proxy Service**: Currently optimized for Windows environment
 
 ## Troubleshooting
 
 ### Common Issues
-1. **Build Compatibility Issues**: Always use `npm run tauri build` with bun for cross-device compatibility
+1. **Build Compatibility Issues**: Always use `bun run tauri build` for cross-device compatibility
 2. **Theme Switching Problems**: Verify ThemeContext is properly wrapped around components
 3. **Font Rendering**: Ensure Chinese fonts are properly loaded in CSS
 4. **Multiline Content Send Failures**: Fixed in `claude.rs` with proper command line escaping
+5. **Proxy Service Issues**: Check proxy configuration and network connectivity
 
-### Debug Commands
+### Build Verification Commands
 ```bash
-# Check compilation
+# Check Rust compilation
 cd src-tauri && cargo check
 
-# Monitor memory usage in development
-# Check for memory leaks in browser dev tools
+# Check TypeScript compilation
+bunx tsc --noEmit
 
-# Theme debugging
-# Verify CSS custom properties are applied correctly in browser inspector
+# Monitor build warnings and errors
+# Review compilation output for issues
+
+# Theme verification
+# Check CSS custom properties in compiled output
+
+# Proxy service verification
+# Verify proxy modules compile successfully
 ```
 
-Document Read
-when you read document，if the lines < 500 you'd better read the full file
-
-This documentation reflects the current simplified state of the project with recent major cleanups including session pool removal, WSL removal, and project management improvements. The application now focuses on core Claude CLI integration with a streamlined, maintainable architecture.
+This documentation reflects the current state of the project with comprehensive proxy system integration, recent major cleanups including session pool removal, WSL removal, and project management improvements. The application now focuses on core Claude CLI integration with a streamlined, maintainable architecture and advanced proxy capabilities.

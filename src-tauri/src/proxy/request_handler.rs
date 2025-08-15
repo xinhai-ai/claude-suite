@@ -1582,6 +1582,7 @@ impl StreamingToJsonResponseBody {
             
             let mut stream = response.bytes_stream();
             let mut accumulated_data = String::new();
+            let mut processed_offset = 0usize; // 跟踪已处理的数据偏移量
             let mut final_response = serde_json::json!({
                 "id": "msg_unknown",
                 "type": "message",
@@ -1628,8 +1629,8 @@ impl StreamingToJsonResponseBody {
                                 if let Ok(chunk_str) = std::str::from_utf8(&chunk) {
                                     accumulated_data.push_str(chunk_str);
                                     
-                                    // 解析SSE事件
-                                    if let Some(events) = parse_sse_events(&accumulated_data) {
+                                    // 解析SSE事件（使用改进版本避免重复处理）
+                                    if let Some(events) = parse_sse_events(&accumulated_data, &mut processed_offset) {
                                         for event in events {
                                             match event.event_type.as_str() {
                                                 "message_start" => {
@@ -1708,7 +1709,8 @@ impl StreamingToJsonResponseBody {
                                                     // 忽略ping事件
                                                 },
                                                 _ => {
-                                                    // 其他事件类型
+                                                    // 其他事件类型，记录但不处理
+                                                    eprintln!("📝 Unknown event type: {}", event.event_type);
                                                 }
                                             }
                                         }
@@ -1720,7 +1722,21 @@ impl StreamingToJsonResponseBody {
                                 break;
                             }
                             None => {
-                                // 流结束
+                                // 流结束，尝试解析任何剩余的数据
+                                if let Some(events) = parse_sse_events(&accumulated_data, &mut processed_offset) {
+                                    for event in events {
+                                        match event.event_type.as_str() {
+                                            "message_stop" => {
+                                                conversion_successful = true;
+                                                eprintln!("✅ Final message_stop event processed");
+                                            },
+                                            _ => {
+                                                // 处理任何剩余的事件
+                                                eprintln!("📝 Processing final event: {}", event.event_type);
+                                            }
+                                        }
+                                    }
+                                }
                                 break;
                             }
                         }
@@ -1851,18 +1867,33 @@ impl Stream for StreamingToJsonResponseBody {
     }
 }
 
-/// 解析SSE事件
+/// 解析SSE事件 - 改进版本，避免重复处理
 #[derive(Debug)]
 struct SseEvent {
     event_type: String,
     data: String,
 }
 
-fn parse_sse_events(data: &str) -> Option<Vec<SseEvent>> {
+fn parse_sse_events(data: &str, processed_offset: &mut usize) -> Option<Vec<SseEvent>> {
     let mut events = Vec::new();
     let lines: Vec<&str> = data.lines().collect();
     
     let mut i = 0;
+    // 跳过已处理的数据
+    let mut current_line = 0;
+    let mut char_offset = 0;
+    
+    for line in &lines {
+        if char_offset + line.len() + 1 <= *processed_offset {
+            current_line += 1;
+            char_offset += line.len() + 1; // +1 for newline
+        } else {
+            break;
+        }
+    }
+    
+    i = current_line;
+    
     while i < lines.len() {
         if lines[i].starts_with("event: ") {
             let event_type = lines[i][7..].trim().to_string();
@@ -1876,9 +1907,15 @@ fn parse_sse_events(data: &str) -> Option<Vec<SseEvent>> {
                 });
                 i += 1;
                 
-                // 跳过空行
+                // 跳过空行并更新已处理偏移量
                 while i < lines.len() && lines[i].is_empty() {
+                    char_offset += lines[i].len() + 1;
                     i += 1;
+                }
+                
+                // 更新已处理偏移量到最后处理的事件
+                if i > 0 {
+                    *processed_offset = char_offset;
                 }
             } else {
                 i += 1;
