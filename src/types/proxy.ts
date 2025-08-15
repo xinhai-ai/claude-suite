@@ -51,6 +51,8 @@ export interface ProxyAuthConfig {
   // 关联的中转站信息（如果是从中转站导入的）
   relay_station_id?: string;
   relay_station_token_id?: string;
+  // 标识是否来自自定义中转站（不需要添加sk-前缀）
+  is_custom_relay_token?: boolean;
 }
 
 export interface NetworkProxyConfig {

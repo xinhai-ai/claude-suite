@@ -350,7 +350,10 @@ const ProxyEndpointDialog: React.FC<ProxyEndpointDialogProps> = ({
           token: formData.token,
           // 如果是从中转站导入，记录关联信息
           relay_station_id: configMode === 'relay' ? selectedStation : undefined,
-          relay_station_token_id: configMode === 'relay' ? selectedToken : undefined
+          relay_station_token_id: configMode === 'relay' ? selectedToken : undefined,
+          // 标识是否来自自定义中转站（不需要添加sk-前缀）
+          is_custom_relay_token: configMode === 'relay' && selectedStation ? 
+            relayStations.find(s => s.id === selectedStation)?.adapter === 'custom' : false
         }
       };
 
@@ -782,7 +785,9 @@ const ProxyEndpointDialog: React.FC<ProxyEndpointDialogProps> = ({
                   disabled={configMode === 'relay' && !!selectedStation && stationTokens.length > 0 && selectedToken !== ''}
                 />
                 <p className="text-xs text-muted-foreground">
-                  系统在请求上游时会自动为token添加 sk- 前缀
+                  {configMode === 'relay' && selectedStation && relayStations.find(s => s.id === selectedStation)?.adapter === 'custom' 
+                    ? "自定义中转站的token将直接使用，不添加前缀"
+                    : "系统在请求上游时会自动为token添加 sk- 前缀"}
                 </p>
               </div>
             </CardContent>

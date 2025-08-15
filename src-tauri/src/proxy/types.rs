@@ -123,6 +123,9 @@ pub struct ProxyAuthConfig {
     // 关联的中转站信息
     pub relay_station_id: Option<String>,
     pub relay_station_token_id: Option<String>,
+    // 标识是否来自自定义中转站（不需要添加sk-前缀）
+    #[serde(default)]
+    pub is_custom_relay_token: bool,
 }
 
 /// 认证类型

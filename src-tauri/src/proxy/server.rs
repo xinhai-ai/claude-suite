@@ -252,8 +252,11 @@ async fn handle_claude_messages(
         if let Some(auth_config) = &first_endpoint.auth_config {
             match auth_config.auth_type {
                 crate::proxy::types::AuthType::BearerToken => {
-                    // 自动添加sk-前缀处理
-                    let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                    // 自动添加sk-前缀处理（自定义中转站token除外）
+                    let token_with_prefix = if auth_config.is_custom_relay_token {
+                        // 自定义中转站的token不添加前缀
+                        auth_config.token.clone()
+                    } else if auth_config.token.starts_with("sk-") {
                         auth_config.token.clone()
                     } else {
                         format!("sk-{}", auth_config.token)
@@ -267,8 +270,11 @@ async fn handle_claude_messages(
                 crate::proxy::types::AuthType::ApiKey => {
                     let header_name = auth_config.header_name.as_deref().unwrap_or("x-api-key");
                     if header_name.to_lowercase() == "authorization" {
-                        // 自动添加sk-前缀处理
-                        let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                        // 自动添加sk-前缀处理（自定义中转站token除外）
+                        let token_with_prefix = if auth_config.is_custom_relay_token {
+                            // 自定义中转站的token不添加前缀
+                            auth_config.token.clone()
+                        } else if auth_config.token.starts_with("sk-") {
                             auth_config.token.clone()
                         } else {
                             format!("sk-{}", auth_config.token)
@@ -283,8 +289,11 @@ async fn handle_claude_messages(
                 crate::proxy::types::AuthType::CustomHeader => {
                     if let Some(header_name) = &auth_config.header_name {
                         if header_name.to_lowercase() == "authorization" {
-                            // 自动添加sk-前缀处理
-                            let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                            // 自动添加sk-前缀处理（自定义中转站token除外）
+                            let token_with_prefix = if auth_config.is_custom_relay_token {
+                                // 自定义中转站的token不添加前缀
+                                auth_config.token.clone()
+                            } else if auth_config.token.starts_with("sk-") {
                                 auth_config.token.clone()
                             } else {
                                 format!("sk-{}", auth_config.token)

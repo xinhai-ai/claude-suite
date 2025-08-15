@@ -92,44 +92,108 @@ impl RequestHandler {
         let start_time = Instant::now();
         let timestamp = Utc::now();
 
-        // 直接调用内部处理函数，加强错误处理
-        match self.handle_request_inner(request, request_id.clone(), start_time, timestamp).await {
+        // 首先提取请求信息，以便在错误处理中使用
+        let method = request.method().clone();
+        let uri = request.uri().clone();
+        let headers = request.headers().clone();
+        
+        // 提取请求体
+        let (_parts, body) = request.into_parts();
+        let body_bytes = match tokio::time::timeout(
+            std::time::Duration::from_secs(60),
+            self.extract_body_bytes(body)
+        ).await {
+            Ok(result) => match result {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    eprintln!("❌ Failed to extract body: {:?}", e);
+                    return Err(ProxyError::NetworkError(format!("Failed to extract body: {}", e)));
+                }
+            },
+            Err(_) => {
+                eprintln!("⏱️ Body extraction timeout");
+                return Err(ProxyError::NetworkError("Body extraction timeout".to_string()));
+            }
+        };
+
+        // 创建新的请求对象（由于我们已经提取了所有需要的信息，不需要重新构建完整的请求）
+        let empty_request = Request::builder()
+            .method(method.clone())
+            .uri(uri.clone())
+            .body(axum::body::Body::from(body_bytes.clone()))
+            .map_err(|e| ProxyError::InternalError(format!("Failed to reconstruct request: {}", e)))?;
+
+        // 调用内部处理函数，加强错误处理
+        match self.handle_request_inner(empty_request, request_id.clone(), start_time, timestamp).await {
             Ok(response) => {
                 Ok(response)
             }
             Err(e) => {
                 eprintln!("❌ Request failed: {} - Error: {:?}", request_id, e);
-                // 记录失败的请求
+                
+                // 获取请求信息以便在错误日志中包含详细信息
+                let debug_mode = self.is_debug_mode().await;
+                let headers_json = self.serialize_headers(&headers);
+                let body_json = if debug_mode {
+                    // Debug模式下记录完整请求体
+                    if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
+                        Some(body_str.to_string())
+                    } else {
+                        Some(format!("Binary data ({} bytes)", body_bytes.len()))
+                    }
+                } else {
+                    // 非Debug模式下只记录摘要
+                    if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
+                        if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(body_str) {
+                            let mut summary = serde_json::Map::new();
+                            if let Some(model) = json_value.get("model") {
+                                summary.insert("model".to_string(), model.clone());
+                            }
+                            if let Some(stream) = json_value.get("stream") {
+                                summary.insert("stream".to_string(), stream.clone());
+                            }
+                            summary.insert("content_length".to_string(), serde_json::Value::Number(body_bytes.len().into()));
+                            Some(serde_json::to_string(&summary).unwrap_or_default())
+                        } else {
+                            Some(format!("Text content ({} bytes)", body_bytes.len()))
+                        }
+                    } else {
+                        Some(format!("Binary data ({} bytes)", body_bytes.len()))
+                    }
+                };
+                
+                // 记录失败的请求（包含详细信息）
                 let log_entry = ProxyLogEntry {
                     timestamp,
                     request_id: request_id.clone(),
                     endpoint_id: "unknown".to_string(),
                     endpoint_name: "Unknown Endpoint".to_string(),
                     client_ip: "127.0.0.1".to_string(),
-                    method: "UNKNOWN".to_string(),
-                    path: "/error".to_string(),
+                    method: method.to_string(),
+                    path: uri.path().to_string(),
                     status_code: 500,
                     duration_ms: start_time.elapsed().as_millis() as u64,
-                    request_size: 0,
+                    request_size: body_bytes.len() as u64,
                     response_size: 0,
                     is_stream: false,
                     input_tokens: None,
                     output_tokens: None,
                     cache_creation_input_tokens: None,
                     cache_read_input_tokens: None,
-                    model: None,
-                    error_message: Some(format!("Request processing error: {:?}", e)),
+                    model: self.extract_model_from_request(&body_bytes),
+                    error_message: Some(format!("Request processing error: {:?}\nRequest details:\n- Method: {}\n- Path: {}\n- Body size: {} bytes\n- Debug mode: {}", 
+                        e, method, uri.path(), body_bytes.len(), debug_mode)),
                     network_proxy_type: None,
                     attempt_count: 1,
-                    load_balancing_path: None,
-                    client_request_headers: None,
-                    client_request_body: None,
+                    load_balancing_path: Some("✗ Failed before endpoint selection".to_string()),
+                    client_request_headers: headers_json,
+                    client_request_body: body_json,
                     server_request_headers: None,
                     server_request_body: None,
                     server_response_headers: None,
                     server_response_body: None,
                     retry_details: None,
-                    debug_mode: self.is_debug_mode().await,
+                    debug_mode,
                 };
                 
                 // 异步记录错误日志（使用同步方法避免Send trait问题）
@@ -258,6 +322,76 @@ impl RequestHandler {
         
         if enabled_endpoints.is_empty() {
             eprintln!("❌ No available endpoints found");
+            // 记录详细的错误日志，包含请求信息
+            let debug_mode = self.is_debug_mode().await;
+            let headers_json = self.serialize_headers(&headers);
+            let body_json = if debug_mode {
+                if let Ok(body_str) = std::str::from_utf8(&optimized_body_bytes) {
+                    Some(body_str.to_string())
+                } else {
+                    Some(format!("Binary data ({} bytes)", optimized_body_bytes.len()))
+                }
+            } else {
+                if let Ok(body_str) = std::str::from_utf8(&optimized_body_bytes) {
+                    if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(body_str) {
+                        let mut summary = serde_json::Map::new();
+                        if let Some(model) = json_value.get("model") {
+                            summary.insert("model".to_string(), model.clone());
+                        }
+                        if let Some(stream) = json_value.get("stream") {
+                            summary.insert("stream".to_string(), stream.clone());
+                        }
+                        summary.insert("content_length".to_string(), serde_json::Value::Number(optimized_body_bytes.len().into()));
+                        Some(serde_json::to_string(&summary).unwrap_or_default())
+                    } else {
+                        Some(format!("Text content ({} bytes)", optimized_body_bytes.len()))
+                    }
+                } else {
+                    Some(format!("Binary data ({} bytes)", optimized_body_bytes.len()))
+                }
+            };
+            
+            let log_entry = ProxyLogEntry {
+                timestamp,
+                request_id: request_id.clone(),
+                endpoint_id: "none".to_string(),
+                endpoint_name: "No Available Endpoints".to_string(),
+                client_ip: "127.0.0.1".to_string(),
+                method: method.to_string(),
+                path: uri.path().to_string(),
+                status_code: 503,
+                duration_ms: start_time.elapsed().as_millis() as u64,
+                request_size: optimized_body_bytes.len() as u64,
+                response_size: 0,
+                is_stream,
+                input_tokens: None,
+                output_tokens: None,
+                cache_creation_input_tokens: None,
+                cache_read_input_tokens: None,
+                model: self.extract_model_from_request(&optimized_body_bytes),
+                error_message: Some("No available endpoints configured".to_string()),
+                network_proxy_type: None,
+                attempt_count: 0,
+                load_balancing_path: Some("✗ No endpoints available".to_string()),
+                client_request_headers: headers_json,
+                client_request_body: body_json,
+                server_request_headers: None,
+                server_request_body: None,
+                server_response_headers: None,
+                server_response_body: None,
+                retry_details: None,
+                debug_mode,
+            };
+            
+            // 异步记录错误日志
+            let database_clone = self.database.clone();
+            let log_entry_clone = log_entry.clone();
+            tokio::task::spawn_blocking(move || {
+                if let Err(e) = database_clone.log_request_sync(&log_entry_clone) {
+                    eprintln!("Failed to log no-endpoints error to database: {:?}", e);
+                }
+            });
+            
             return Err(ProxyError::Endpoint("No available endpoints".to_string()));
         }
         
@@ -607,8 +741,11 @@ impl RequestHandler {
                 crate::proxy::types::AuthType::ApiKey => {
                     let header_name = auth_config.header_name.as_deref().unwrap_or("x-api-key");
                     if let Ok(header_name) = reqwest::header::HeaderName::from_bytes(header_name.as_bytes()) {
-                        // 确保token有sk-前缀
-                        let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                        // 确保token有sk-前缀（自定义中转站token除外）
+                        let token_with_prefix = if auth_config.is_custom_relay_token {
+                            // 自定义中转站的token不添加前缀
+                            auth_config.token.clone()
+                        } else if auth_config.token.starts_with("sk-") {
                             auth_config.token.clone()
                         } else {
                             format!("sk-{}", auth_config.token)
@@ -619,8 +756,11 @@ impl RequestHandler {
                     }
                 },
                 crate::proxy::types::AuthType::BearerToken => {
-                    // 确保token有sk-前缀
-                    let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                    // 确保token有sk-前缀（自定义中转站token除外）
+                    let token_with_prefix = if auth_config.is_custom_relay_token {
+                        // 自定义中转站的token不添加前缀
+                        auth_config.token.clone()
+                    } else if auth_config.token.starts_with("sk-") {
                         auth_config.token.clone()
                     } else {
                         format!("sk-{}", auth_config.token)
@@ -633,8 +773,11 @@ impl RequestHandler {
                 crate::proxy::types::AuthType::CustomHeader => {
                     if let Some(header_name) = &auth_config.header_name {
                         if let Ok(header_name) = reqwest::header::HeaderName::from_bytes(header_name.as_bytes()) {
-                            // 确保token有sk-前缀
-                            let token_with_prefix = if auth_config.token.starts_with("sk-") {
+                            // 确保token有sk-前缀（自定义中转站token除外）
+                            let token_with_prefix = if auth_config.is_custom_relay_token {
+                                // 自定义中转站的token不添加前缀
+                                auth_config.token.clone()
+                            } else if auth_config.token.starts_with("sk-") {
                                 auth_config.token.clone()
                             } else {
                                 format!("sk-{}", auth_config.token)
@@ -1694,11 +1837,33 @@ impl StreamingToJsonResponseBody {
                                                             }
                                                         }
                                                         if let Some(usage) = data.get("usage") {
+                                                            // 提取 output_tokens (原有逻辑)
                                                             if let Some(output) = usage.get("output_tokens") {
                                                                 output_tokens = output.as_u64().unwrap_or(0) as u32;
                                                             }
+                                                            // 新增：如果 message_start 中 input_tokens 为 0 或不存在，则在 message_delta 中查找
+                                                            if input_tokens == 0 {
+                                                                if let Some(input) = usage.get("input_tokens") {
+                                                                    input_tokens = input.as_u64().unwrap_or(0) as u32;
+                                                                }
+                                                            }
+                                                            // 新增：如果 message_start 中 cache_read_input_tokens 为 0 或不存在，则在 message_delta 中查找
+                                                            if cache_read_tokens == 0 {
+                                                                if let Some(cache_read) = usage.get("cache_read_input_tokens") {
+                                                                    cache_read_tokens = cache_read.as_u64().unwrap_or(0) as u32;
+                                                                }
+                                                            }
+                                                            // 新增：也检查 cache_creation_input_tokens（虽然通常不会在 message_delta 中出现）
+                                                            if cache_creation_tokens == 0 {
+                                                                if let Some(cache_creation) = usage.get("cache_creation_input_tokens") {
+                                                                    cache_creation_tokens = cache_creation.as_u64().unwrap_or(0) as u32;
+                                                                }
+                                                            }
                                                             // 更新usage对象
                                                             final_response["usage"]["output_tokens"] = serde_json::Value::Number(output_tokens.into());
+                                                            final_response["usage"]["input_tokens"] = serde_json::Value::Number(input_tokens.into());
+                                                            final_response["usage"]["cache_creation_input_tokens"] = serde_json::Value::Number(cache_creation_tokens.into());
+                                                            final_response["usage"]["cache_read_input_tokens"] = serde_json::Value::Number(cache_read_tokens.into());
                                                         }
                                                     }
                                                 },

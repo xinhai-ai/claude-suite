@@ -463,6 +463,7 @@ pub async fn proxy_import_relay_station(
         } else { 
             Some(token_id) 
         },
+        is_custom_relay_token: matches!(station.adapter, RelayStationAdapter::Custom),
     };
     
     // 创建代理端点

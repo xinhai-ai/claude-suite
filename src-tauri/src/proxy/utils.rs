@@ -147,10 +147,29 @@ pub fn parse_sse_token_usage(sse_data: &str) -> Option<(u32, u32, u32, u32)> {
                             }
                         }
                         "message_delta" => {
-                            // 处理 message_delta 事件中的 output_tokens
+                            // 处理 message_delta 事件中的所有 token 信息
                             if let Some(usage) = json.get("usage") {
+                                // 提取 output_tokens (原有逻辑)
                                 if let Some(output) = usage.get("output_tokens").and_then(|t| t.as_u64()) {
                                     output_tokens = output as u32;
+                                }
+                                // 新增：如果 message_start 中 input_tokens 为 0 或不存在，则在 message_delta 中查找
+                                if input_tokens == 0 {
+                                    if let Some(input) = usage.get("input_tokens").and_then(|t| t.as_u64()) {
+                                        input_tokens = input as u32;
+                                    }
+                                }
+                                // 新增：如果 message_start 中 cache_read_input_tokens 为 0 或不存在，则在 message_delta 中查找
+                                if cache_read_tokens == 0 {
+                                    if let Some(cache_read) = usage.get("cache_read_input_tokens").and_then(|t| t.as_u64()) {
+                                        cache_read_tokens = cache_read as u32;
+                                    }
+                                }
+                                // 新增：也检查 cache_creation_input_tokens（虽然通常不会在 message_delta 中出现）
+                                if cache_creation_tokens == 0 {
+                                    if let Some(cache_creation) = usage.get("cache_creation_input_tokens").and_then(|t| t.as_u64()) {
+                                        cache_creation_tokens = cache_creation as u32;
+                                    }
                                 }
                             }
                         }
