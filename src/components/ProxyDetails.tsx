@@ -39,6 +39,14 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Pagination } from '@/components/ui/pagination';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useProxyStatus, useProxyConfig, useProxyStats, useProxyLogs } from '@/hooks/useProxy';
 import { proxyApi, proxyUtils } from '@/lib/proxyApi';
 import { cn } from '@/lib/utils';
@@ -63,6 +71,9 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
   const [selectedLogEntry, setSelectedLogEntry] = useState<ProxyLogEntry | null>(null);
   const [showLogDetail, setShowLogDetail] = useState(false);
   const [showLogFilter, setShowLogFilter] = useState(false);
+  const [deleteEndpointDialogOpen, setDeleteEndpointDialogOpen] = useState(false);
+  const [endpointToDelete, setEndpointToDelete] = useState<ProxyEndpoint | null>(null);
+  const [isDeletingEndpoint, setIsDeletingEndpoint] = useState(false);
 
   const { status, isLoading: statusLoading, startProxy, stopProxy } = useProxyStatus();
   const { config, loadConfig, removeEndpoint, updateEndpoint } = useProxyConfig();
@@ -123,13 +134,30 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
     setShowEditEndpoint(true);
   };
 
-  const handleDeleteEndpoint = async (endpointId: string) => {
+  const handleDeleteEndpoint = (endpoint: ProxyEndpoint) => {
+    setEndpointToDelete(endpoint);
+    setDeleteEndpointDialogOpen(true);
+  };
+
+  const confirmDeleteEndpoint = async () => {
+    if (!endpointToDelete) return;
+    
+    setIsDeletingEndpoint(true);
     try {
-      await removeEndpoint(endpointId);
+      await removeEndpoint(endpointToDelete.id);
+      setDeleteEndpointDialogOpen(false);
+      setEndpointToDelete(null);
       console.log('端点已删除');
     } catch (error) {
       console.error('删除端点失败:', error);
+    } finally {
+      setIsDeletingEndpoint(false);
     }
+  };
+
+  const cancelDeleteEndpoint = () => {
+    setDeleteEndpointDialogOpen(false);
+    setEndpointToDelete(null);
   };
 
   const handleToggleEndpoint = async (endpoint: ProxyEndpoint, enabled: boolean) => {
@@ -542,7 +570,7 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
                               <Button variant="outline" size="sm" onClick={() => handleEditEndpoint(endpoint)}>
                                 <Edit className="w-4 h-4" />
                               </Button>
-                              <Button variant="outline" size="sm" onClick={() => handleDeleteEndpoint(endpoint.id)}>
+                              <Button variant="outline" size="sm" onClick={() => handleDeleteEndpoint(endpoint)}>
                                 <Trash2 className="w-4 h-4" />
                               </Button>
                             </div>
@@ -1039,6 +1067,39 @@ const ProxyDetails: React.FC<ProxyDetailsProps> = ({ onBack }) => {
         onClearFilter={clearFilter}
         config={config || undefined}
       />
+
+      {/* Delete Endpoint Confirmation Dialog */}
+      <Dialog open={deleteEndpointDialogOpen} onOpenChange={(open) => {
+        if (!open) {
+          cancelDeleteEndpoint();
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>确认删除端点</DialogTitle>
+            <DialogDescription>
+              您确定要删除端点 "{endpointToDelete?.name || ""}" 吗？
+              此操作无法撤销，删除后所有使用此端点的请求将会失败。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={cancelDeleteEndpoint}
+              disabled={isDeletingEndpoint}
+            >
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDeleteEndpoint}
+              disabled={isDeletingEndpoint}
+            >
+              {isDeletingEndpoint ? "删除中..." : "确认删除"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );
