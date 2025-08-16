@@ -210,6 +210,10 @@ pub enum RequestStatus {
     Connecting { endpoint_name: String, attempt: u32 },
     /// 正在等待端点响应
     WaitingResponse { endpoint_name: String, attempt: u32 },
+    /// 流式传输中（SSE）
+    Streaming { endpoint_name: String, bytes_sent: u64, estimated_total: Option<u64> },
+    /// 流式传输完成，等待连接断开
+    StreamingCompleted { endpoint_name: String, total_bytes: u64, duration_ms: u64 },
     /// 请求成功完成
     Completed,
     /// 请求失败

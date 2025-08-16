@@ -36,6 +36,7 @@ const ProxyPreLogViewer: React.FC<ProxyPreLogViewerProps> = ({ className }) => {
 
   // 获取请求状态的显示文本
   const getStatusDisplay = (status: RequestStatus): { text: string; color: string; icon: React.ReactNode } => {
+    console.log(status);
     if (status === 'Received') {
       return { 
         text: '已接收', 
@@ -49,6 +50,7 @@ const ProxyPreLogViewer: React.FC<ProxyPreLogViewerProps> = ({ className }) => {
         icon: <CheckCircle className="w-3 h-3" />
       };
     } else if (typeof status === 'object') {
+      
       if ('Connecting' in status) {
         return { 
           text: `连接中 (${status.Connecting.endpoint_name}, 第${status.Connecting.attempt}次)`, 
@@ -60,6 +62,21 @@ const ProxyPreLogViewer: React.FC<ProxyPreLogViewerProps> = ({ className }) => {
           text: `等待响应 (${status.WaitingResponse.endpoint_name}, 第${status.WaitingResponse.attempt}次)`, 
           color: 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300',
           icon: <Activity className="w-3 h-3" />
+        };
+      } else if ('Streaming' in status) {
+        const { endpoint_name, bytes_sent, estimated_total } = status.Streaming;
+        const progressText = estimated_total ? ` (${bytes_sent}/${estimated_total} bytes)` : ` (${bytes_sent} bytes)`;
+        return { 
+          text: `正在流式请求 (${endpoint_name}${progressText})`, 
+          color: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
+          icon: <Zap className="w-3 h-3 animate-pulse" />
+        };
+      } else if ('StreamingCompleted' in status) {
+        const { endpoint_name, total_bytes, duration_ms } = status.StreamingCompleted;
+        return { 
+          text: `流式完成 (${endpoint_name}, ${total_bytes} bytes, ${duration_ms}ms)`, 
+          color: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
+          icon: <CheckCircle className="w-3 h-3" />
         };
       } else if ('Failed' in status) {
         return { 

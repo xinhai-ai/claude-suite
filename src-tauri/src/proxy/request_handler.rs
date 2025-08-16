@@ -242,15 +242,15 @@ impl RequestHandler {
                 return Err(ProxyError::NetworkError("Body extraction timeout".to_string()));
             }
         };
-        
+        let optimized_body_bytes = body_bytes.clone();
         // 优化请求body结构 - 将system键置于messages键前方
-        let optimized_body_bytes = match utils::optimize_request_body(&body_bytes) {
-            Ok(optimized) => optimized,
-            Err(e) => {
-                eprintln!("⚠️ Failed to optimize request body, using original: {}", e);
-                body_bytes.to_vec()
-            }
-        };
+        //let optimized_body_bytes = match utils::optimize_request_body(&body_bytes) {
+           // Ok(optimized) => optimized,
+            //Err(e) => {
+                //eprintln!("⚠️ Failed to optimize request body, using original: {}", e);
+                //body_bytes.to_vec()
+            //}
+        //};
         
         // 检测是否为流式请求
         let is_stream = utils::detect_streaming_request(&optimized_body_bytes)
@@ -408,28 +408,18 @@ impl RequestHandler {
                 total_attempts += 1;
                 let attempt_start = Instant::now();
                 
-                // 更新预日志：连接中
-                if let Err(e) = self.database.update_pre_log_status(
-                    &request_id, 
-                    &RequestStatus::Connecting { 
-                        endpoint_name: endpoint.name.clone(), 
-                        attempt 
-                    }, 
-                    Some(&format!("Connecting to endpoint: {}", endpoint.name))
-                ) {
-                    eprintln!("⚠️ Failed to update pre-log status (connecting): {:?}", e);
-                }
-                
-                // 更新预日志：等待响应
-                if let Err(e) = self.database.update_pre_log_status(
-                    &request_id, 
-                    &RequestStatus::WaitingResponse { 
-                        endpoint_name: endpoint.name.clone(), 
-                        attempt 
-                    }, 
-                    Some(&format!("Waiting for response from: {}", endpoint.name))
-                ) {
-                    eprintln!("⚠️ Failed to update pre-log status (waiting): {:?}", e);
+                // 更新预日志：连接中（只在第一次尝试时更新，避免频繁状态变化）
+                if attempt == 1 {
+                    if let Err(e) = self.database.update_pre_log_status(
+                        &request_id, 
+                        &RequestStatus::Connecting { 
+                            endpoint_name: endpoint.name.clone(), 
+                            attempt 
+                        }, 
+                        Some(&format!("Connecting to endpoint: {}", endpoint.name))
+                    ) {
+                        eprintln!("⚠️ Failed to update pre-log status (connecting): {:?}", e);
+                    }
                 }
                 
                 match if is_stream {
@@ -520,16 +510,9 @@ impl RequestHandler {
                             // 如果是最后一次重试，继续下一个端点
                             last_error = Some(ProxyError::HttpError(status_code, format!("HTTP {} error", status_code)));
                         } else {
-                            // 请求成功，更新预日志状态为完成
-                            if let Err(e) = self.database.update_pre_log_status(
-                                &request_id,
-                                &RequestStatus::Completed,
-                                Some(&format!("Successfully completed via endpoint: {}", endpoint.name))
-                            ) {
-                                eprintln!("⚠️ Failed to update pre-log status (completed): {:?}", e);
-                            }
-                            
-                            // 直接返回成功响应（预日志清理将由最终日志记录时处理）
+                            // 请求成功，但不立即更新为完成状态
+                            // 对于流式请求，状态将在流处理中管理
+                            // 对于非流式请求，状态将在日志记录时处理
                             eprintln!("✅ Request succeeded on endpoint: {} (attempt {})", endpoint.name, attempt);
                             return Ok(response);
                         }
@@ -693,6 +676,16 @@ impl RequestHandler {
         body: &[u8],
         _is_stream: bool,
     ) -> Result<reqwest::Response, ProxyError> {
+        // 添加调试信息：检查请求体中的model字段
+        if let Ok(json) = serde_json::from_slice::<serde_json::Value>(body) {
+            if let Some(model) = json.get("model") {
+                eprintln!("🔍 [DEBUG] Forwarding request with model: {:?}", model);
+            } else {
+                eprintln!("🔍 [DEBUG] Forwarding request with NO model field");
+            }
+        } else {
+            eprintln!("🔍 [DEBUG] Forwarding request with non-JSON body");
+        }
         // 构建headers map
         let mut header_map = reqwest::header::HeaderMap::new();
         for (name, value) in headers.iter() {
@@ -712,6 +705,13 @@ impl RequestHandler {
             if let Ok(encoding_value) = reqwest::header::HeaderValue::from_str("gzip, deflate, br, identity") {
                 header_map.insert("accept-encoding", encoding_value);
             }
+        }
+
+        // 确保设置Content-Type为application/json（当有请求体时）
+        if !body.is_empty() && !header_map.contains_key("content-type") {
+            let content_type_value = reqwest::header::HeaderValue::from_static("application/json");
+            header_map.insert("content-type", content_type_value);
+            eprintln!("📄 [DEBUG] Added Content-Type: application/json header");
         }
 
         if let Ok(parsed_url) = url::Url::parse(&endpoint.url) {
@@ -827,6 +827,8 @@ impl RequestHandler {
         
         // 根据endpoint配置代理客户端（优先使用端点级别的网络代理，然后是全局代理）
         let effective_proxy_config = self.get_effective_network_proxy(endpoint).await;
+        // 打印body
+        eprintln!("🔍 [DEBUG] Forwarding request body: {:?}", String::from_utf8_lossy(&body));
         let response = self.proxy_client.send_request(
             reqwest::Method::from_bytes(method.as_str().as_bytes())
                 .map_err(|e| ProxyError::NetworkError(format!("Invalid HTTP method: {}", e)))?,
@@ -1081,6 +1083,19 @@ impl RequestHandler {
             config.global_network_proxy.clone()
         };
         
+        // 更新预日志：开始流式传输
+        if let Err(e) = self.database.update_pre_log_status(
+            request_id,
+            &RequestStatus::Streaming { 
+                endpoint_name: endpoint.name.clone(), 
+                bytes_sent: 0, 
+                estimated_total: None 
+            },
+            Some(&format!("Starting streaming response from {}", endpoint.name))
+        ) {
+            eprintln!("⚠️ Failed to update pre-log status (streaming start): {:?}", e);
+        }
+
         // 创建流式响应包装器
         let streaming_body = StreamingResponseBody::new(
             response,
@@ -1301,6 +1316,15 @@ impl RequestHandler {
             eprintln!("Stats collection timeout");
         }
 
+        // 先更新预日志状态为完成
+        if let Err(e) = self.database.update_pre_log_status(
+            &request_id,
+            &RequestStatus::Completed,
+            Some(&format!("Regular request completed successfully"))
+        ) {
+            eprintln!("⚠️ Failed to update regular request completed status: {:?}", e);
+        }
+        
         let database_clone = self.database.clone();
         let log_entry_clone = log_entry.clone();
         let request_id_clone = request_id.to_string();
@@ -1311,6 +1335,8 @@ impl RequestHandler {
                 // 最终日志记录成功后清理预日志
                 if let Err(e) = database_clone.cleanup_pre_log(&request_id_clone) {
                     eprintln!("Failed to cleanup pre-log for regular request: {}", e);
+                } else {
+                    eprintln!("✅ Pre-log cleaned up successfully for regular request: {}", request_id_clone);
                 }
             }
         });
@@ -1369,6 +1395,7 @@ impl StreamingResponseBody {
             let mut cache_read_tokens = 0u32;
             let mut total_bytes = 0u64;
             let mut last_data_time = TokioInstant::now();
+            let mut last_progress_update = TokioInstant::now();
 
             // 设置响应内容的最大记录长度（避免内存过载）
             const MAX_RESPONSE_CONTENT_LENGTH: usize = 50 * 1024 * 1024; // 50MB
@@ -1377,6 +1404,10 @@ impl StreamingResponseBody {
             // 创建10秒间隔的ping定时器
             let mut ping_interval = interval(Duration::from_secs(10));
             ping_interval.tick().await; // 跳过第一次立即触发
+
+            // 创建5秒间隔的进度更新定时器
+            let mut progress_interval = interval(Duration::from_secs(5));
+            progress_interval.tick().await; // 跳过第一次立即触发
 
             loop {
                 tokio::select! {
@@ -1460,10 +1491,35 @@ impl StreamingResponseBody {
                             last_data_time = TokioInstant::now();
                         }
                     }
+                    
+                    // 处理进度更新
+                    _ = progress_interval.tick() => {
+                        // 每5秒更新一次流式传输进度
+                        if total_bytes > 0 && last_progress_update.elapsed() >= Duration::from_secs(5) {
+                            // 更新预日志状态为流式传输中
+                            if let Err(e) = database.update_pre_log_status(
+                                &request_id,
+                                &RequestStatus::Streaming { 
+                                    endpoint_name: endpoint.name.clone(), 
+                                    bytes_sent: total_bytes, 
+                                    estimated_total: None 
+                                },
+                                Some(&format!("Streaming in progress: {} bytes transmitted", total_bytes))
+                            ) {
+                                eprintln!("⚠️ Failed to update streaming progress: {:?}", e);
+                            }
+                            last_progress_update = TokioInstant::now();
+                        }
+                    }
                 }
             }
 
-            // 流结束，记录详细日志
+            // 流数据传输结束，但保持流式状态直到完全处理完成
+            eprintln!("📡 Streaming data transmission completed for request {}, total bytes: {}", request_id, total_bytes);
+            
+            // 不立即更新为StreamingCompleted状态，而是在日志记录完成后才清理预日志
+
+            // 客户端已断开或超时，现在记录详细日志
             let duration = start_time.elapsed();
             
             // 提取模型信息
@@ -1571,8 +1627,9 @@ impl StreamingResponseBody {
             let effective_network_proxy = endpoint.network_proxy.as_ref()
                 .or(global_network_proxy.as_ref());
             
-            // 在创建日志条目前克隆request_id用于后续清理
+            // 在创建日志条目前克隆request_id用于后续清理和日志输出
             let request_id_for_cleanup = request_id.clone();
+            let request_id_for_log = request_id.clone();
             
             let log_entry = crate::proxy::types::ProxyLogEntry {
                 timestamp,
@@ -1664,18 +1721,38 @@ impl StreamingResponseBody {
                 debug_mode,
             };
 
+            // 先更新为流式传输完成状态
+            let duration_so_far = start_time.elapsed();
+            if let Err(e) = database.update_pre_log_status(
+                &request_id_for_cleanup,
+                &RequestStatus::StreamingCompleted { 
+                    endpoint_name: endpoint.name.clone(), 
+                    total_bytes, 
+                    duration_ms: duration_so_far.as_millis() as u64 
+                },
+                Some(&format!("Streaming completed ({} bytes), finalizing logs", total_bytes))
+            ) {
+                eprintln!("⚠️ Failed to update streaming completed status: {:?}", e);
+            }
+            
             // 记录统计和日志
             let _ = stats_collector.record_request(log_entry.clone()).await;
             let _ = tokio::task::spawn_blocking(move || {
                 if let Err(e) = database.log_request_sync(&log_entry) {
                     eprintln!("Database logging error for streaming request: {:?}", e);
                 } else {
-                    // 最终日志记录成功后清理预日志
+                    // 最终日志记录成功后才清理预日志
                     if let Err(e) = database.cleanup_pre_log(&request_id_for_cleanup) {
                         eprintln!("Failed to cleanup pre-log for streaming request: {}", e);
+                    } else {
+                        eprintln!("✅ Pre-log cleaned up successfully for streaming request: {}", request_id_for_cleanup);
                     }
                 }
             }).await;
+            
+            // 流处理完成后关闭发送通道，确保流能正确结束
+            drop(sender);
+            eprintln!("✅ Streaming response completed and stream closed for request {}", request_id_for_log);
         });
 
         Self {
@@ -1822,10 +1899,18 @@ impl StreamingToJsonResponseBody {
                                                 },
                                                 "content_block_stop" => {
                                                     if !current_text_content.is_empty() {
-                                                        content_blocks.push(serde_json::json!({
-                                                            "type": "text",
-                                                            "text": current_text_content.clone()
-                                                        }));
+                                                        // 检查是否已经存在相同的内容块，避免重复
+                                                        let content_text = current_text_content.clone();
+                                                        let is_duplicate = content_blocks.iter().any(|block| {
+                                                            block.get("text").and_then(|t| t.as_str()) == Some(&content_text)
+                                                        });
+                                                        
+                                                        if !is_duplicate {
+                                                            content_blocks.push(serde_json::json!({
+                                                                "type": "text",
+                                                                "text": content_text
+                                                            }));
+                                                        }
                                                         current_text_content.clear();
                                                     }
                                                 },
@@ -1919,9 +2004,25 @@ impl StreamingToJsonResponseBody {
                 }
             }
             
-            // 完成内容组装
+            // 完成内容组装 - 去重处理
             if !content_blocks.is_empty() {
-                final_response["content"] = serde_json::Value::Array(content_blocks);
+                // 去重：如果存在相同文本的块，只保留一个
+                let mut unique_blocks = Vec::new();
+                let mut seen_texts = std::collections::HashSet::new();
+                
+                for block in content_blocks {
+                    if let Some(text) = block.get("text").and_then(|t| t.as_str()) {
+                        if !seen_texts.contains(text) {
+                            seen_texts.insert(text.to_string());
+                            unique_blocks.push(block);
+                        }
+                    } else {
+                        // 非文本块直接添加
+                        unique_blocks.push(block);
+                    }
+                }
+                
+                final_response["content"] = serde_json::Value::Array(unique_blocks);
             }
             
             // 更新最终的usage信息
@@ -1949,10 +2050,75 @@ impl StreamingToJsonResponseBody {
             let duration = start_time.elapsed();
             let model = final_response.get("model").and_then(|v| v.as_str()).map(|s| s.to_string());
             
-            // 在创建日志条目前克隆request_id用于后续清理
+            // 在创建日志条目前克隆request_id用于后续清理和日志输出
             let request_id_for_cleanup = request_id.clone();
+            let request_id_for_log = request_id.clone();
             
             // 创建日志条目，标识这是一个转换的请求
+            let debug_mode_current = debug_mode;
+            let headers_to_json = |headers: &HeaderMap| -> Option<String> {
+                let mut headers_map = serde_json::Map::new();
+                for (name, value) in headers.iter() {
+                    if let Ok(value_str) = value.to_str() {
+                        // 敏感信息脱敏
+                        let display_value = if name.as_str().to_lowercase().contains("authorization") 
+                            || name.as_str().to_lowercase().contains("token") 
+                            || name.as_str().to_lowercase().contains("key") 
+                            || name.as_str().to_lowercase().contains("cookie") {
+                            format!("{}***", &value_str[..8.min(value_str.len())])
+                        } else {
+                            value_str.to_string()
+                        };
+                        headers_map.insert(name.to_string(), serde_json::Value::String(display_value));
+                    }
+                }
+                serde_json::to_string(&headers_map).ok()
+            };
+            
+            // 处理请求体内容（debug模式下完整记录，非debug模式下部分记录）
+            let client_request_body = if debug_mode {
+                // Debug模式：完整记录请求体
+                if let Ok(body_str) = std::str::from_utf8(&original_body_bytes) {
+                    Some(body_str.to_string())
+                } else {
+                    // 二进制数据显示十六进制格式
+                    let hex_data = hex::encode(&original_body_bytes);
+                    if original_body_bytes.len() <= 1024 {
+                        Some(format!("Binary data ({} bytes): {}", original_body_bytes.len(), hex_data))
+                    } else {
+                        Some(format!("Binary data ({} bytes, showing first 1024 bytes): {}...", 
+                            original_body_bytes.len(), &hex_data[..2048])) // 1024 bytes = 2048 hex chars
+                    }
+                }
+            } else {
+                // 非Debug模式：仅记录部分信息
+                if let Ok(body_str) = std::str::from_utf8(&original_body_bytes) {
+                    if let Ok(json_value) = serde_json::from_str::<serde_json::Value>(body_str) {
+                        // 提取关键信息但不包含完整内容
+                        let mut summary = serde_json::Map::new();
+                        if let Some(model) = json_value.get("model") {
+                            summary.insert("model".to_string(), model.clone());
+                        }
+                        if let Some(stream) = json_value.get("stream") {
+                            summary.insert("stream".to_string(), stream.clone());
+                        }
+                        summary.insert("content_length".to_string(), serde_json::Value::Number(original_body_bytes.len().into()));
+                        Some(serde_json::to_string(&summary).unwrap_or_default())
+                    } else {
+                        Some(format!("Text content ({} bytes)", original_body_bytes.len()))
+                    }
+                } else {
+                    // 二进制数据显示十六进制格式（非debug模式下显示较少）
+                    let hex_data = hex::encode(&original_body_bytes);
+                    if original_body_bytes.len() <= 256 {
+                        Some(format!("Binary data ({} bytes): {}", original_body_bytes.len(), hex_data))
+                    } else {
+                        Some(format!("Binary data ({} bytes, showing first 256 bytes): {}...", 
+                            original_body_bytes.len(), &hex_data[..512])) // 256 bytes = 512 hex chars
+                    }
+                }
+            };
+            
             let log_entry = crate::proxy::types::ProxyLogEntry {
                 timestamp,
                 request_id,
@@ -1986,11 +2152,11 @@ impl StreamingToJsonResponseBody {
                     "🔄 Converted streaming to non-streaming: {} (priority: {}, weight: {})",
                     endpoint.name, endpoint.priority, endpoint.weight
                 )),
-                client_request_headers: None,
-                client_request_body: None,
-                server_request_headers: None,
-                server_request_body: None,
-                server_response_headers: None,
+                client_request_headers: headers_to_json(&request_headers),
+                client_request_body: client_request_body.clone(),
+                server_request_headers: headers_to_json(&request_headers), // 转发的headers可能与客户端略有不同
+                server_request_body: client_request_body, // 通常与客户端请求体相同
+                server_response_headers: None, // 在转换过程中不记录服务器响应头
                 server_response_body: if debug_mode {
                     Some(String::from_utf8_lossy(&json_bytes).to_string())
                 } else {
@@ -2001,6 +2167,15 @@ impl StreamingToJsonResponseBody {
                 debug_mode,
             };
             
+            // 先更新预日志状态为完成
+            if let Err(e) = database.update_pre_log_status(
+                &request_id_for_cleanup,
+                &RequestStatus::Completed,
+                Some(&format!("SSE to JSON conversion completed successfully"))
+            ) {
+                eprintln!("⚠️ Failed to update conversion completed status: {:?}", e);
+            }
+            
             // 记录统计和日志
             let _ = stats_collector.record_request(log_entry.clone()).await;
             let _ = tokio::task::spawn_blocking(move || {
@@ -2010,12 +2185,20 @@ impl StreamingToJsonResponseBody {
                     // 最终日志记录成功后清理预日志
                     if let Err(e) = database.cleanup_pre_log(&request_id_for_cleanup) {
                         eprintln!("Failed to cleanup pre-log for converted request: {}", e);
+                    } else {
+                        eprintln!("✅ Pre-log cleaned up successfully for converted request: {}", request_id_for_cleanup);
                     }
                 }
             }).await;
             
             // 发送最终的JSON响应
-            let _ = sender.send(Ok(Bytes::from(json_bytes))).await;
+            if let Err(e) = sender.send(Ok(Bytes::from(json_bytes))).await {
+                eprintln!("⚠️ Failed to send final JSON response: {}", e);
+            }
+            
+            // 发送完成后关闭发送通道，确保流能正确结束
+            drop(sender);
+            eprintln!("✅ SSE to JSON conversion completed and stream closed for request {}", request_id_for_log);
         });
 
         Self {
@@ -2041,28 +2224,23 @@ struct SseEvent {
 
 fn parse_sse_events(data: &str, processed_offset: &mut usize) -> Option<Vec<SseEvent>> {
     let mut events = Vec::new();
-    let lines: Vec<&str> = data.lines().collect();
     
+    // 只处理新的数据（跳过已处理的部分）
+    let new_data = if *processed_offset < data.len() {
+        &data[*processed_offset..]
+    } else {
+        return None; // 没有新数据需要处理
+    };
+    
+    let lines: Vec<&str> = new_data.lines().collect();
     let mut i = 0;
-    // 跳过已处理的数据
-    let mut current_line = 0;
-    let mut char_offset = 0;
-    
-    for line in &lines {
-        if char_offset + line.len() + 1 <= *processed_offset {
-            current_line += 1;
-            char_offset += line.len() + 1; // +1 for newline
-        } else {
-            break;
-        }
-    }
-    
-    i = current_line;
+    let mut processed_bytes = 0;
     
     while i < lines.len() {
         if lines[i].starts_with("event: ") {
             let event_type = lines[i][7..].trim().to_string();
             i += 1;
+            processed_bytes += lines[i-1].len() + 1; // +1 for newline
             
             if i < lines.len() && lines[i].starts_with("data: ") {
                 let event_data = lines[i][6..].trim().to_string();
@@ -2071,23 +2249,30 @@ fn parse_sse_events(data: &str, processed_offset: &mut usize) -> Option<Vec<SseE
                     data: event_data,
                 });
                 i += 1;
+                processed_bytes += lines[i-1].len() + 1; // +1 for newline
                 
-                // 跳过空行并更新已处理偏移量
+                // 跳过空行
                 while i < lines.len() && lines[i].is_empty() {
-                    char_offset += lines[i].len() + 1;
                     i += 1;
-                }
-                
-                // 更新已处理偏移量到最后处理的事件
-                if i > 0 {
-                    *processed_offset = char_offset;
+                    processed_bytes += lines[i-1].len() + 1; // +1 for newline
                 }
             } else {
                 i += 1;
+                if i <= lines.len() {
+                    processed_bytes += lines[i-1].len() + 1;
+                }
             }
         } else {
             i += 1;
+            if i <= lines.len() {
+                processed_bytes += lines[i-1].len() + 1;
+            }
         }
+    }
+    
+    // 更新已处理的偏移量
+    if !events.is_empty() {
+        *processed_offset += processed_bytes;
     }
     
     if events.is_empty() {

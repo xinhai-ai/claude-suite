@@ -350,7 +350,18 @@ pub async fn proxy_add_endpoint(app: AppHandle, endpoint: ProxyEndpoint) -> Resu
     database.add_endpoint(&endpoint).await
         .map_err(|e| format!("添加端点失败: {}", e))?;
     
-    Ok("端点已添加".to_string())
+    // 如果代理服务正在运行，立即重新加载配置
+    let proxy_manager_state = app.state::<ProxyManagerState>();
+    let mut manager_guard = proxy_manager_state.lock().await;
+    if let Some(manager) = manager_guard.as_mut() {
+        if let Err(e) = manager.reload_config().await {
+            println!("⚠️  Warning: Failed to reload proxy config after adding endpoint: {}", e);
+        } else {
+            println!("✅ Proxy config reloaded after adding endpoint: {}", endpoint.name);
+        }
+    }
+    
+    Ok("端点已添加并刷新配置".to_string())
 }
 
 #[command]
@@ -367,7 +378,18 @@ pub async fn proxy_remove_endpoint(app: AppHandle, id: String) -> Result<String,
     database.remove_endpoint(&id).await
         .map_err(|e| format!("删除端点失败: {}", e))?;
     
-    Ok("端点已删除".to_string())
+    // 如果代理服务正在运行，立即重新加载配置
+    let proxy_manager_state = app.state::<ProxyManagerState>();
+    let mut manager_guard = proxy_manager_state.lock().await;
+    if let Some(manager) = manager_guard.as_mut() {
+        if let Err(e) = manager.reload_config().await {
+            println!("⚠️  Warning: Failed to reload proxy config after removing endpoint: {}", e);
+        } else {
+            println!("✅ Proxy config reloaded after removing endpoint: {}", id);
+        }
+    }
+    
+    Ok("端点已删除并刷新配置".to_string())
 }
 
 #[command]
@@ -384,7 +406,18 @@ pub async fn proxy_update_endpoint(app: AppHandle, endpoint: ProxyEndpoint) -> R
     database.update_endpoint(&endpoint).await
         .map_err(|e| format!("更新端点失败: {}", e))?;
     
-    Ok("端点已更新".to_string())
+    // 如果代理服务正在运行，立即重新加载配置
+    let proxy_manager_state = app.state::<ProxyManagerState>();
+    let mut manager_guard = proxy_manager_state.lock().await;
+    if let Some(manager) = manager_guard.as_mut() {
+        if let Err(e) = manager.reload_config().await {
+            println!("⚠️  Warning: Failed to reload proxy config after updating endpoint: {}", e);
+        } else {
+            println!("✅ Proxy config reloaded after updating endpoint: {}", endpoint.name);
+        }
+    }
+    
+    Ok("端点已更新并刷新配置".to_string())
 }
 
 #[command]
@@ -602,6 +635,20 @@ pub async fn proxy_get_pre_log_by_id(app: AppHandle, request_id: String) -> Resu
 
     let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await.map_err(|e| e.to_string())?;
     database.get_pre_log_by_id(&request_id)
+        .map_err(|e| e.to_string())
+}
+
+/// 获取所有预日志条目（用于实时显示请求状态）
+#[command]
+pub async fn proxy_get_all_pre_logs(app: AppHandle) -> Result<Vec<PreLogEntry>, String> {
+    let proxy_db_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {}", e))?
+        .join(DATABASE_NAME);
+
+    let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await.map_err(|e| e.to_string())?;
+    database.get_pre_logs()
         .map_err(|e| e.to_string())
 }
 

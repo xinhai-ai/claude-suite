@@ -146,13 +146,36 @@ impl ProxyManager {
 
     /// 重新加载配置
     pub async fn reload_config(&mut self) -> Result<(), ProxyError> {
-        let new_config = ProxyConfig::load().await?;
+        // 从正确的位置重新加载配置
+        let new_config = if let Some(app_data_dir) = &self.app_data_dir {
+            ProxyConfig::load_from_app_data_dir(app_data_dir).await?
+        } else {
+            ProxyConfig::load().await?
+        };
+        
+        // 检查配置是否实际发生了变化
+        let config_changed = serde_json::to_string(&self.config).unwrap_or_default() != 
+                           serde_json::to_string(&new_config).unwrap_or_default();
+        
+        if !config_changed {
+            println!("📌 Proxy config unchanged, skipping reload");
+            return Ok(());
+        }
+        
+        println!("🔄 Reloading proxy config with {} endpoints", new_config.endpoints.len());
         self.config = new_config;
 
         // 如果服务正在运行，需要重启以应用新配置
-        if self.server.is_some() {
-            self.stop().await?;
-            let _ = self.start().await?; // 忽略返回的token，因为这里只是重新加载配置
+        if let Some(ref mut server) = self.server {
+            // 尝试热更新配置而不重启服务器
+            if let Err(e) = server.update_config(self.config.clone()).await {
+                println!("⚠️  Hot config update failed, restarting proxy server: {}", e);
+                // 如果热更新失败，则重启服务器
+                self.stop().await?;
+                let _ = self.start().await?; // 忽略返回的token，因为这里只是重新加载配置
+            } else {
+                println!("✅ Proxy config hot-reloaded successfully");
+            }
         }
 
         Ok(())

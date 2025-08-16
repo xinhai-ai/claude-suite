@@ -222,6 +222,8 @@ export type RequestStatus =
   | 'Received'
   | { Connecting: { endpoint_name: string; attempt: number } }
   | { WaitingResponse: { endpoint_name: string; attempt: number } }
+  | { Streaming: { endpoint_name: string; bytes_sent: number; estimated_total?: number } }
+  | { StreamingCompleted: { endpoint_name: string; total_bytes: number; duration_ms: number } }
   | 'Completed'
   | { Failed: { error: string } };
 

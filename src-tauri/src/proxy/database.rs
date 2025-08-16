@@ -1903,6 +1903,12 @@ impl ProxyDatabase {
             RequestStatus::WaitingResponse { endpoint_name, attempt } => {
                 format!("waiting:{}:{}", endpoint_name, attempt)
             },
+            RequestStatus::Streaming { endpoint_name, bytes_sent, estimated_total } => {
+                format!("streaming:{}:{}:{}", endpoint_name, bytes_sent, estimated_total.unwrap_or(0))
+            },
+            RequestStatus::StreamingCompleted { endpoint_name, total_bytes, duration_ms } => {
+                format!("streaming_completed:{}:{}:{}", endpoint_name, total_bytes, duration_ms)
+            },
             RequestStatus::Completed => "completed".to_string(),
             RequestStatus::Failed { error } => format!("failed:{}", error),
         };
@@ -1950,6 +1956,12 @@ impl ProxyDatabase {
             RequestStatus::WaitingResponse { endpoint_name, attempt } => {
                 format!("waiting:{}:{}", endpoint_name, attempt)
             },
+            RequestStatus::Streaming { endpoint_name, bytes_sent, estimated_total } => {
+                format!("streaming:{}:{}:{}", endpoint_name, bytes_sent, estimated_total.unwrap_or(0))
+            },
+            RequestStatus::StreamingCompleted { endpoint_name, total_bytes, duration_ms } => {
+                format!("streaming_completed:{}:{}:{}", endpoint_name, total_bytes, duration_ms)
+            },
             RequestStatus::Completed => "completed".to_string(),
             RequestStatus::Failed { error } => format!("failed:{}", error),
         };
@@ -1995,6 +2007,18 @@ impl ProxyDatabase {
             RequestStatus::WaitingResponse { endpoint_name, attempt } => {
                 eprintln!("⏳ Updated pre-log: {} -> Waiting for {} response (attempt {})", request_id, endpoint_name, attempt);
             },
+            RequestStatus::Streaming { endpoint_name, bytes_sent, estimated_total } => {
+                let progress = if let Some(total) = estimated_total {
+                    format!("({:.1}%)", (*bytes_sent as f64 / *total as f64) * 100.0)
+                } else {
+                    format!("({} bytes)", bytes_sent)
+                };
+                eprintln!("📡 Updated pre-log: {} -> Streaming from {} {}", request_id, endpoint_name, progress);
+            },
+            RequestStatus::StreamingCompleted { endpoint_name, total_bytes, duration_ms } => {
+                eprintln!("🔄 Updated pre-log: {} -> Streaming completed from {} ({} bytes, {}ms)", 
+                          request_id, endpoint_name, total_bytes, duration_ms);
+            },
             RequestStatus::Completed => {
                 eprintln!("✅ Updated pre-log: {} -> Completed", request_id);
             },
@@ -2005,6 +2029,53 @@ impl ProxyDatabase {
         }
 
         Ok(())
+    }
+
+    /// 从状态字符串解析RequestStatus
+    pub fn parse_request_status(status_str: &str) -> Result<RequestStatus, ProxyError> {
+        let parts: Vec<&str> = status_str.split(':').collect();
+        match parts.first().map(|s| *s) {
+            Some("received") => Ok(RequestStatus::Received),
+            Some("connecting") if parts.len() >= 3 => {
+                Ok(RequestStatus::Connecting {
+                    endpoint_name: parts.get(1).unwrap_or(&"unknown").to_string(),
+                    attempt: parts.get(2).unwrap_or(&"1").parse().unwrap_or(1),
+                })
+            },
+            Some("waiting") if parts.len() >= 3 => {
+                Ok(RequestStatus::WaitingResponse {
+                    endpoint_name: parts.get(1).unwrap_or(&"unknown").to_string(),
+                    attempt: parts.get(2).unwrap_or(&"1").parse().unwrap_or(1),
+                })
+            },
+            Some("streaming") if parts.len() >= 4 => {
+                let bytes_sent = parts.get(2).unwrap_or(&"0").parse().unwrap_or(0);
+                let estimated_total = parts.get(3).unwrap_or(&"0").parse::<u64>().ok()
+                    .filter(|&x| x > 0);
+                Ok(RequestStatus::Streaming {
+                    endpoint_name: parts.get(1).unwrap_or(&"unknown").to_string(),
+                    bytes_sent,
+                    estimated_total,
+                })
+            },
+            Some("streaming_completed") if parts.len() >= 4 => {
+                Ok(RequestStatus::StreamingCompleted {
+                    endpoint_name: parts.get(1).unwrap_or(&"unknown").to_string(),
+                    total_bytes: parts.get(2).unwrap_or(&"0").parse().unwrap_or(0),
+                    duration_ms: parts.get(3).unwrap_or(&"0").parse().unwrap_or(0),
+                })
+            },
+            Some("completed") => Ok(RequestStatus::Completed),
+            Some("failed") => {
+                let error = if parts.len() > 1 {
+                    parts[1..].join(":")
+                } else {
+                    "Unknown error".to_string()
+                };
+                Ok(RequestStatus::Failed { error })
+            },
+            _ => Err(ProxyError::DatabaseError(format!("Invalid status string: {}", status_str))),
+        }
     }
 
     /// 删除已完成的预日志（通常在创建最终日志后调用）
@@ -2084,8 +2155,6 @@ impl ProxyDatabase {
         for pre_log in pre_log_iter {
             pre_logs.push(pre_log.map_err(|e| ProxyError::DatabaseError(format!("Failed to parse pre-log: {}", e)))?);
         }
-
-        eprintln!("📊 Retrieved {} pre-log entries from database", pre_logs.len());
         Ok(pre_logs)
     }
 
@@ -2193,6 +2262,26 @@ fn parse_request_status(status_str: &str) -> RequestStatus {
             let endpoint_name = parts[1].to_string();
             let attempt = parts[2].parse().unwrap_or(1);
             RequestStatus::WaitingResponse { endpoint_name, attempt }
+        } else {
+            RequestStatus::Received
+        }
+    } else if status_str.starts_with("streaming:") {
+        let parts: Vec<&str> = status_str.splitn(4, ':').collect();
+        if parts.len() >= 4 {
+            let endpoint_name = parts[1].to_string();
+            let bytes_sent = parts[2].parse().unwrap_or(0);
+            let estimated_total = if parts[3] == "0" { None } else { Some(parts[3].parse().unwrap_or(0)) };
+            RequestStatus::Streaming { endpoint_name, bytes_sent, estimated_total }
+        } else {
+            RequestStatus::Received
+        }
+    } else if status_str.starts_with("streaming_completed:") {
+        let parts: Vec<&str> = status_str.splitn(4, ':').collect();
+        if parts.len() >= 4 {
+            let endpoint_name = parts[1].to_string();
+            let total_bytes = parts[2].parse().unwrap_or(0);
+            let duration_ms = parts[3].parse().unwrap_or(0);
+            RequestStatus::StreamingCompleted { endpoint_name, total_bytes, duration_ms }
         } else {
             RequestStatus::Received
         }

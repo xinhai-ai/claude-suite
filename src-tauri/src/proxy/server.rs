@@ -22,6 +22,7 @@ pub struct ProxyServer {
     db_path: Option<String>, // 新增：数据库路径
     app_data_dir: Option<std::path::PathBuf>, // 新增：应用数据目录路径
     local_auth_token: Option<String>, // 新增：本地生成的认证token
+    server_state: Option<ProxyServerState>, // 新增：保存服务器状态的引用
 }
 
 /// 代理服务器状态，包含共享数据
@@ -48,6 +49,7 @@ impl ProxyServer {
             db_path: None,
             app_data_dir: None,
             local_auth_token: None,
+            server_state: None,
         })
     }
     
@@ -69,6 +71,7 @@ impl ProxyServer {
             db_path: Some(db_path),
             app_data_dir,
             local_auth_token: None,
+            server_state: None,
         })
     }
     
@@ -104,29 +107,35 @@ impl ProxyServer {
 
         let addr = SocketAddr::from(([127, 0, 0, 1], self.config.local_proxy.port));
         
+        // 创建共享配置引用，让 request_handler 和 server_state 使用同一个配置
+        let shared_config = Arc::new(Mutex::new(self.config.clone()));
+        
         // 创建共享状态
         let request_handler = if let Some(db_path) = &self.db_path {
             // 使用指定的数据库路径和应用数据目录
             Arc::new(crate::proxy::request_handler::RequestHandler::new_with_db_path(
-                Arc::new(tokio::sync::Mutex::new(self.config.clone())),
+                shared_config.clone(), // 使用共享配置
                 self.stats_collector.clone(),
                 db_path
             ).await?)
         } else {
             // 使用默认路径
             Arc::new(crate::proxy::request_handler::RequestHandler::new(
-                Arc::new(tokio::sync::Mutex::new(self.config.clone())),
+                shared_config.clone(), // 使用共享配置
                 self.stats_collector.clone(),
             ).await?)
         };
         
         let state = ProxyServerState {
-            config: Arc::new(Mutex::new(self.config.clone())),
+            config: shared_config, // 使用同一个共享配置
             stats_collector: self.stats_collector.clone(),
             endpoint_manager: Arc::new(crate::proxy::endpoint_manager::EndpointManager::new()),
             request_handler,
             local_auth_token: self.local_auth_token.clone(),
         };
+        
+        // 保存状态引用
+        self.server_state = Some(state.clone());
 
         // 创建路由
         let app = Router::new()
@@ -212,7 +221,17 @@ impl ProxyServer {
     /// 更新配置
     pub async fn update_config(&mut self, new_config: ProxyConfig) -> Result<(), ProxyError> {
         new_config.validate()?;
-        self.config = new_config;
+        
+        // 更新内部配置
+        self.config = new_config.clone();
+        
+        // 如果服务器正在运行，同时更新共享状态中的配置
+        if let Some(ref server_state) = self.server_state {
+            let mut config_guard = server_state.config.lock().await;
+            *config_guard = new_config.clone();
+            println!("✅ Updated shared server config with {} endpoints", new_config.endpoints.len());
+        }
+        
         Ok(())
     }
 }
