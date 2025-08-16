@@ -195,10 +195,7 @@ pub enum LogLevel {
 /// 日志配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoggingConfig {
-    pub enabled: bool,
     pub level: LogLevel,
-    pub max_file_size_mb: u32,
-    pub retention_days: u32,
 }
 
 /// 请求处理状态
@@ -455,10 +452,7 @@ impl Default for LoadBalancingConfig {
 impl Default for LoggingConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
             level: LogLevel::Info,
-            max_file_size_mb: 10,
-            retention_days: 7,
         }
     }
 }
