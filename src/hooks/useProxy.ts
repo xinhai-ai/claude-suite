@@ -9,7 +9,8 @@ import type {
   ProxyLogEntry, 
   ProxyRealtimeStats,
   ProxyEndpoint,
-  ProxyLogFilter
+  ProxyLogFilter,
+  LogDatabaseConfig
 } from '@/types/proxy';
 
 // 代理服务状态管理
@@ -297,5 +298,58 @@ export function useProxyLogs(proxyRunning: boolean = false) {
     goToPage,
     changePageSize,
     totalPages: Math.ceil(totalCount / pageSize)
+  };
+}
+
+// 日志配置管理
+export function useProxyLogConfig() {
+  const [logConfig, setLogConfig] = useState<LogDatabaseConfig | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const loadLogConfig = async () => {
+    try {
+      setIsLoading(true);
+      const config = await proxyApi.getLogConfig();
+      setLogConfig(config);
+    } catch (error) {
+      console.error('加载日志配置失败:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const updateLogConfig = async (config: LogDatabaseConfig) => {
+    try {
+      setIsLoading(true);
+      await proxyApi.updateLogConfig(config);
+      setLogConfig(config);
+    } catch (error) {
+      console.error('更新日志配置失败:', error);
+      throw error;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const cleanupOldLogs = async (daysToKeep: number) => {
+    try {
+      const deletedCount = await proxyApi.cleanupOldLogs(daysToKeep);
+      return deletedCount;
+    } catch (error) {
+      console.error('清理旧日志失败:', error);
+      throw error;
+    }
+  };
+
+  useEffect(() => {
+    loadLogConfig();
+  }, []);
+
+  return {
+    logConfig,
+    isLoading,
+    loadLogConfig,
+    updateLogConfig,
+    cleanupOldLogs
   };
 }

@@ -350,6 +350,10 @@ fn main() {
             proxy_commands::proxy_get_pre_logs,
             proxy_commands::proxy_get_pre_log_by_id,
             proxy_commands::proxy_cleanup_old_pre_logs,
+            proxy_commands::proxy_get_log_config,
+            proxy_commands::proxy_update_log_config,
+            proxy_commands::proxy_cleanup_old_logs,
+            proxy_commands::proxy_get_database_stats,
             
             // About / App Information
             get_app_version,

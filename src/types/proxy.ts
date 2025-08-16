@@ -23,8 +23,6 @@ export interface ProxyConfig {
   };
   logging: {
     level: 'debug' | 'info' | 'warn' | 'error';
-    max_file_size_mb: number;
-    retention_days: number;
   };
   // 全局网络代理设置，所有端点共享
   global_network_proxy?: NetworkProxyConfig;

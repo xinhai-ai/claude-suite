@@ -9,7 +9,8 @@ import type {
   ProxyLogEntry,
   ProxyLogFilter,
   ProxyRealtimeStats,
-  PreLogEntry
+  PreLogEntry,
+  LogDatabaseConfig
 } from '../types/proxy';
 
 // 代理服务控制 API
@@ -125,6 +126,23 @@ export const proxyApi = {
   // Claude settings 状态管理
   async getClaudeSettingsStatus(): Promise<any> {
     return await invoke('proxy_get_claude_settings_status');
+  },
+
+  // 日志配置管理
+  async getLogConfig(): Promise<LogDatabaseConfig> {
+    return await invoke('proxy_get_log_config');
+  },
+
+  async updateLogConfig(config: LogDatabaseConfig): Promise<string> {
+    return await invoke('proxy_update_log_config', { config });
+  },
+
+  async cleanupOldLogs(daysToKeep: number): Promise<number> {
+    return await invoke('proxy_cleanup_old_logs', { daysToKeep });
+  },
+
+  async getDatabaseStats(): Promise<any> {
+    return await invoke('proxy_get_database_stats');
   }
 };
 

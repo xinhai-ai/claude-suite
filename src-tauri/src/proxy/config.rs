@@ -473,7 +473,7 @@ impl ProxyConfig {
             enabled_endpoints: self.endpoints.iter().filter(|e| e.enabled).count() as u32,
             load_balancing_strategy: self.load_balancing.strategy.clone(),
             network_proxy_enabled: self.global_network_proxy.is_some(),
-            logging_enabled: self.logging.enabled,
+            logging_enabled: true,
         }
     }
 }

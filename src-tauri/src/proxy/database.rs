@@ -127,10 +127,7 @@ impl ProxyDatabase {
                 skip_local_auth INTEGER NOT NULL DEFAULT 0,
                 load_balancing_strategy TEXT NOT NULL DEFAULT 'priority',
                 retry_attempts INTEGER NOT NULL DEFAULT 2,
-                logging_enabled INTEGER NOT NULL DEFAULT 1,
                 logging_level TEXT NOT NULL DEFAULT 'info',
-                max_file_size_mb INTEGER NOT NULL DEFAULT 10,
-                retention_days INTEGER NOT NULL DEFAULT 7,
                 global_network_proxy_config TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -162,8 +159,8 @@ impl ProxyDatabase {
             "INSERT INTO proxy_config (
                 id, enabled, host, port, skip_local_auth, 
                 load_balancing_strategy, retry_attempts,
-                logging_enabled, logging_level, max_file_size_mb, retention_days
-            ) VALUES (1, 0, '127.0.0.1', 3128, 0, 'priority', 2, 1, 'info', 10, 7)",
+                logging_level
+            ) VALUES (1, 0, '127.0.0.1', 3128, 0, 'priority', 2, 'info')",
             [],
         ).map_err(|e| ProxyError::DatabaseError(format!("Failed to insert default proxy config: {}", e)))?;
 
@@ -330,10 +327,7 @@ impl ProxyDatabase {
                 skip_local_auth INTEGER NOT NULL DEFAULT 0,
                 load_balancing_strategy TEXT NOT NULL DEFAULT 'priority',
                 retry_attempts INTEGER NOT NULL DEFAULT 2,
-                logging_enabled INTEGER NOT NULL DEFAULT 1,
                 logging_level TEXT NOT NULL DEFAULT 'info',
-                max_file_size_mb INTEGER NOT NULL DEFAULT 10,
-                retention_days INTEGER NOT NULL DEFAULT 7,
                 global_network_proxy_config TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -364,8 +358,8 @@ impl ProxyDatabase {
             "INSERT OR IGNORE INTO proxy_config (
                 id, enabled, host, port, skip_local_auth, 
                 load_balancing_strategy, retry_attempts,
-                logging_enabled, logging_level, max_file_size_mb, retention_days
-            ) VALUES (1, 0, '127.0.0.1', 3128, 0, 'priority', 2, 1, 'info', 10, 7)",
+                logging_level
+            ) VALUES (1, 0, '127.0.0.1', 3128, 0, 'priority', 2, 'info')",
             [],
         ).map_err(|e| ProxyError::DatabaseError(format!("Failed to insert default proxy config: {}", e)))?;
         
@@ -838,6 +832,14 @@ impl ProxyDatabase {
         ).map_err(|e| ProxyError::DatabaseError(format!("Failed to insert log entry: {}", e)))?;
 
         Ok(())
+    }
+
+    /// 获取日志配置（公共方法）
+    pub async fn get_log_config_public(&self) -> Result<LogDatabaseConfig, ProxyError> {
+        let conn = self.connection.lock()
+            .map_err(|e| ProxyError::DatabaseError(format!("Failed to lock connection: {}", e)))?;
+        
+        self.get_log_config(&conn)
     }
 
     /// 获取日志配置
@@ -1569,9 +1571,9 @@ impl ProxyDatabase {
             "INSERT OR REPLACE INTO proxy_config (
                 id, enabled, host, port, skip_local_auth,
                 load_balancing_strategy, retry_attempts,
-                logging_enabled, logging_level, max_file_size_mb, retention_days,
+                logging_level,
                 global_network_proxy_config, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, datetime('now'))",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, datetime('now'))",
             params![
                 1,
                 if config.local_proxy.enabled { 1 } else { 0 },
@@ -1580,10 +1582,7 @@ impl ProxyDatabase {
                 if config.local_proxy.skip_local_auth { 1 } else { 0 },
                 format!("{:?}", config.load_balancing.strategy).to_lowercase(),
                 config.load_balancing.retry_attempts,
-                if config.logging.enabled { 1 } else { 0 },
                 format!("{:?}", config.logging.level).to_lowercase(),
-                config.logging.max_file_size_mb,
-                config.logging.retention_days,
                 global_network_proxy_json,
             ],
         ).map_err(|e| ProxyError::DatabaseError(format!("Failed to save proxy config: {}", e)))?;
@@ -1637,7 +1636,7 @@ impl ProxyDatabase {
         // 加载代理配置
         let config_row = conn.query_row(
             "SELECT enabled, host, port, skip_local_auth, load_balancing_strategy, retry_attempts,
-                    logging_enabled, logging_level, max_file_size_mb, retention_days,
+                    logging_level,
                     global_network_proxy_config
              FROM proxy_config WHERE id = 1",
             [],
@@ -1649,20 +1648,16 @@ impl ProxyDatabase {
                     row.get::<_, i64>(3)? == 1,
                     row.get::<_, String>(4)?,
                     row.get::<_, u32>(5)?,
-                    row.get::<_, i64>(6)? == 1,
-                    row.get::<_, String>(7)?,
-                    row.get::<_, u32>(8)?,
-                    row.get::<_, u32>(9)?,
-                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Option<String>>(7)?,
                 ))
             }
         ).optional().map_err(|e| ProxyError::DatabaseError(format!("Failed to load proxy config: {}", e)))?;
 
         let (enabled, host, port, skip_local_auth, lb_strategy, retry_attempts, 
-             logging_enabled, logging_level, max_file_size_mb, retention_days, 
-             global_network_proxy_json) = config_row.unwrap_or((
+             logging_level, global_network_proxy_json) = config_row.unwrap_or((
             false, "127.0.0.1".to_string(), 3128, false, "priority".to_string(), 2,
-            true, "info".to_string(), 10, 7, None
+            "info".to_string(), None
         ));
 
         // 解析网络代理配置
@@ -1761,10 +1756,7 @@ impl ProxyDatabase {
                 retry_attempts,
             },
             logging: LoggingConfig {
-                enabled: logging_enabled,
                 level: log_level,
-                max_file_size_mb,
-                retention_days,
             },
             global_network_proxy,
         })

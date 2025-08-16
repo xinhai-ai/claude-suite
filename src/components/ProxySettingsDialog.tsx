@@ -16,8 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { useProxyConfig } from '@/hooks/useProxy';
-import type { ProxyConfig } from '@/types/proxy';
+import { useProxyConfig, useProxyLogConfig } from '@/hooks/useProxy';
+import type { ProxyConfig, LogDatabaseConfig } from '@/types/proxy';
 import { Loader2, Settings, Network, FileText } from 'lucide-react';
 
 interface ProxySettingsDialogProps {
@@ -32,7 +32,9 @@ const ProxySettingsDialog: React.FC<ProxySettingsDialogProps> = ({
   onSettingsSaved
 }) => {
   const { config, saveConfig } = useProxyConfig();
+  const { logConfig, updateLogConfig } = useProxyLogConfig();
   const [localConfig, setLocalConfig] = useState<ProxyConfig | null>(null);
+  const [localLogConfig, setLocalLogConfig] = useState<LogDatabaseConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('basic');
 
@@ -42,12 +44,19 @@ const ProxySettingsDialog: React.FC<ProxySettingsDialogProps> = ({
     }
   }, [config]);
 
+  useEffect(() => {
+    if (logConfig) {
+      setLocalLogConfig({ ...logConfig });
+    }
+  }, [logConfig]);
+
   const handleSave = async () => {
-    if (!localConfig) return;
+    if (!localConfig || !localLogConfig) return;
     
     try {
       setSaving(true);
       await saveConfig(localConfig);
+      await updateLogConfig(localLogConfig);
       onSettingsSaved?.();
       onOpenChange(false);
     } catch (error) {
@@ -57,7 +66,7 @@ const ProxySettingsDialog: React.FC<ProxySettingsDialogProps> = ({
     }
   };
 
-  if (!localConfig) {
+  if (!localConfig || !localLogConfig) {
     return null;
   }
 
@@ -415,7 +424,7 @@ const ProxySettingsDialog: React.FC<ProxySettingsDialogProps> = ({
           <TabsContent value="logging" className="space-y-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">日志配置</CardTitle>
+                <CardTitle className="text-base">日志基础配置</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
@@ -441,53 +450,113 @@ const ProxySettingsDialog: React.FC<ProxySettingsDialogProps> = ({
                   </Select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="max-file-size">最大文件大小（MB）</Label>
-                    <Input
-                      id="max-file-size"
-                      type="number"
-                      value={localConfig.logging.max_file_size_mb}
-                      onChange={(e) =>
-                        setLocalConfig({
-                          ...localConfig,
-                          logging: { 
-                            ...localConfig.logging, 
-                            max_file_size_mb: parseInt(e.target.value) || 10 
-                          }
-                        })
-                      }
-                      min="1"
-                      max="100"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="retention-days">保留天数</Label>
-                    <Input
-                      id="retention-days"
-                      type="number"
-                      value={localConfig.logging.retention_days}
-                      onChange={(e) =>
-                        setLocalConfig({
-                          ...localConfig,
-                          logging: { 
-                            ...localConfig.logging, 
-                            retention_days: parseInt(e.target.value) || 7 
-                          }
-                        })
-                      }
-                      min="1"
-                      max="365"
-                    />
-                  </div>
-                </div>
-
+  
                 <div className="p-3 bg-yellow-50 dark:bg-yellow-950/30 rounded-lg">
                   <p className="text-sm text-yellow-700 dark:text-yellow-300">
                     <strong>注意：</strong> Debug级别会记录详细的请求和响应内容，可能包含敏感信息。生产环境建议使用Info级别。
                   </p>
                 </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">数据库日志管理</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center space-x-2">
+                  <Switch
+                    id="auto-cleanup"
+                    checked={localLogConfig.auto_cleanup_enabled}
+                    onCheckedChange={(checked) =>
+                      setLocalLogConfig({
+                        ...localLogConfig,
+                        auto_cleanup_enabled: checked
+                      })
+                    }
+                  />
+                  <Label htmlFor="auto-cleanup">启用自动清理</Label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="max-entries">最大日志条数</Label>
+                    <Input
+                      id="max-entries"
+                      type="number"
+                      value={localLogConfig.max_entries}
+                      onChange={(e) =>
+                        setLocalLogConfig({
+                          ...localLogConfig,
+                          max_entries: parseInt(e.target.value) || 100000
+                        })
+                      }
+                      min="1000"
+                      max="1000000"
+                      step="1000"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      超过此条数时自动删除最老的日志记录
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="cleanup-threshold">清理触发阈值（%）</Label>
+                    <Input
+                      id="cleanup-threshold"
+                      type="number"
+                      value={localLogConfig.cleanup_threshold_percent}
+                      onChange={(e) =>
+                        setLocalLogConfig({
+                          ...localLogConfig,
+                          cleanup_threshold_percent: parseInt(e.target.value) || 90
+                        })
+                      }
+                      min="70"
+                      max="95"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      达到最大条数的此百分比时触发清理
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="cleanup-batch">清理批次大小</Label>
+                  <Input
+                    id="cleanup-batch"
+                    type="number"
+                    value={localLogConfig.cleanup_batch_size}
+                    onChange={(e) =>
+                      setLocalLogConfig({
+                        ...localLogConfig,
+                        cleanup_batch_size: parseInt(e.target.value) || 1000
+                      })
+                    }
+                    min="100"
+                    max="10000"
+                    step="100"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    每次清理操作删除的日志条数
+                  </p>
+                </div>
+
+                <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg">
+                  <p className="text-sm text-blue-700 dark:text-blue-300">
+                    <strong>自动清理说明：</strong> 当日志数量达到最大条数的 {localLogConfig.cleanup_threshold_percent}% 
+                    （即 {Math.floor(localLogConfig.max_entries * localLogConfig.cleanup_threshold_percent / 100)} 条）时，
+                    系统会自动删除最老的日志，保留最新的 {localLogConfig.max_entries.toLocaleString()} 条记录。
+                  </p>
+                </div>
+
+                {localLogConfig.auto_cleanup_enabled && (
+                  <div className="p-3 bg-green-50 dark:bg-green-950/30 rounded-lg">
+                    <p className="text-sm text-green-700 dark:text-green-300">
+                      <strong>✅ 自动清理已启用</strong> - 系统会自动管理日志存储空间，无需手动干预。
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

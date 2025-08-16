@@ -2,7 +2,7 @@
 
 use crate::proxy::{ProxyManager, ProxyConfig, ProxyEndpoint, 
                    ProxyUsageStats, ProxyLogEntry, ProxyLogFilter, ProxyRealtimeStats, ProxyStatus};
-use crate::proxy::types::{PreLogEntry, RequestStatus};
+use crate::proxy::types::{PreLogEntry, LogDatabaseConfig, DatabaseStats};
 use crate::proxy::database::ProxyDatabase;
 use crate::proxy::constants::DATABASE_NAME;
 use crate::proxy::client;
@@ -663,6 +663,72 @@ pub async fn proxy_cleanup_old_pre_logs(app: AppHandle, hours_ago: u32) -> Resul
 
     let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await.map_err(|e| e.to_string())?;
     database.cleanup_old_pre_logs(hours_ago)
+        .map_err(|e| e.to_string())
+}
+
+/// 获取日志配置
+#[command]
+pub async fn proxy_get_log_config(app: AppHandle) -> Result<LogDatabaseConfig, String> {
+    let proxy_db_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {}", e))?
+        .join(DATABASE_NAME);
+
+    let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await
+        .map_err(|e| e.to_string())?;
+    
+    database.get_log_config_public().await
+        .map_err(|e| e.to_string())
+}
+
+/// 更新日志配置
+#[command]
+pub async fn proxy_update_log_config(app: AppHandle, config: LogDatabaseConfig) -> Result<String, String> {
+    let proxy_db_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {}", e))?
+        .join(DATABASE_NAME);
+
+    let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await
+        .map_err(|e| e.to_string())?;
+    
+    database.update_log_config(&config).await
+        .map_err(|e| e.to_string())?;
+    
+    Ok("日志配置已更新".to_string())
+}
+
+/// 手动清理指定天数之前的旧日志
+#[command]
+pub async fn proxy_cleanup_old_logs(app: AppHandle, days_to_keep: u32) -> Result<u64, String> {
+    let proxy_db_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {}", e))?
+        .join(DATABASE_NAME);
+
+    let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await
+        .map_err(|e| e.to_string())?;
+    
+    database.cleanup_old_logs(days_to_keep).await
+        .map_err(|e| e.to_string())
+}
+
+/// 获取数据库统计信息
+#[command]
+pub async fn proxy_get_database_stats(app: AppHandle) -> Result<DatabaseStats, String> {
+    let proxy_db_path = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to get app data dir: {}", e))?
+        .join(DATABASE_NAME);
+
+    let database = ProxyDatabase::new(Some(&proxy_db_path.to_string_lossy())).await
+        .map_err(|e| e.to_string())?;
+    
+    database.get_database_stats().await
         .map_err(|e| e.to_string())
 }
 
