@@ -87,8 +87,22 @@ pub fn optimize_request_body(body: &[u8]) -> Result<Vec<u8>, serde_json::Error> 
 
             // 创建新的有序map
             let mut new_obj = serde_json::Map::new();
+            // 只有当model值不为空时才重新插入
             if let Some(model) = model_value {
-                new_obj.insert("model".to_string(), model);
+                match model {
+                    serde_json::Value::String(s) if !s.is_empty() => {
+                        new_obj.insert("model".to_string(), serde_json::Value::String(s));
+                    },
+                    serde_json::Value::String(_) => {
+                        // 空字符串不插入
+                    },
+                    serde_json::Value::Number(_) => {
+                        new_obj.insert("model".to_string(), model);
+                    },
+                    _ => {
+                        // null或其他无效值不插入
+                    }
+                }
             }
             // 加入优化后的system键
             if let Some(system) = system_value {
